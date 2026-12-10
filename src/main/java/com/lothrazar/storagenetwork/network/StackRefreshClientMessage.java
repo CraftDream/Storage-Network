@@ -7,6 +7,7 @@ import com.lothrazar.storagenetwork.api.IGuiNetwork;
 import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.network.NetworkEvent;
 
@@ -15,6 +16,10 @@ import net.minecraftforge.network.NetworkEvent;
  *
  * Used by Containers displaying network inventory as well as most other packets that perform small actions
  *
+ * Wire format is compact on purpose: an ItemStack is sent as registry id + count + optional tag.
+ * The previous version wrote a full CompoundTag per stack (item id, Count, tag round trip), which
+ * is several times the bytes and forces the client to parse one NBT compound per entry - that is
+ * what stalled the game for a moment every time a big network refreshed the GUI.
  */
 public class StackRefreshClientMessage {
 
@@ -43,34 +48,50 @@ public class StackRefreshClientMessage {
   }
 
   public static void encode(StackRefreshClientMessage msg, FriendlyByteBuf buf) {
-    buf.writeInt(msg.size);
-    buf.writeInt(msg.csize);
-    for (ItemStack stack : msg.stacks) {
-      buf.writeNbt(stack.serializeNBT());
-      buf.writeInt(stack.getCount());
-    }
-    for (ItemStack stack : msg.craftableStacks) {
-      buf.writeNbt(stack.serializeNBT());
-      buf.writeInt(stack.getCount());
-    }
+    buf.writeVarInt(msg.size);
+    buf.writeVarInt(msg.csize);
+    writeStacks(buf, msg.stacks);
+    writeStacks(buf, msg.craftableStacks);
   }
 
   public static StackRefreshClientMessage decode(FriendlyByteBuf buf) {
-    int size = buf.readInt();
-    int csize = buf.readInt();
-    List<ItemStack> stacks = Lists.newArrayList();
-    for (int i = 0; i < size; i++) {
-      CompoundTag stacktag = buf.readNbt();
-      ItemStack stack = ItemStack.of(stacktag);
-      stack.setCount(buf.readInt());
-      stacks.add(stack);
-    }
-    List<ItemStack> craftableStacks = Lists.newArrayList();
-    for (int i = 0; i < csize; i++) {
-      ItemStack stack = ItemStack.of(buf.readNbt());
-      stack.setCount(buf.readInt());
-      craftableStacks.add(stack);
-    }
+    int size = buf.readVarInt();
+    int csize = buf.readVarInt();
+    List<ItemStack> stacks = readStacks(buf, size);
+    List<ItemStack> craftableStacks = readStacks(buf, csize);
     return new StackRefreshClientMessage(stacks, craftableStacks);
+  }
+
+  private static void writeStacks(FriendlyByteBuf buf, List<ItemStack> stacks) {
+    for (ItemStack stack : stacks) {
+      if (stack == null || stack.isEmpty()) {
+        buf.writeVarInt(0);
+        buf.writeVarInt(0);
+        buf.writeNbt(null);
+        continue;
+      }
+      buf.writeVarInt(Item.getId(stack.getItem()));
+      buf.writeVarInt(stack.getCount());
+      buf.writeNbt(stack.getTag());
+    }
+  }
+
+  private static List<ItemStack> readStacks(FriendlyByteBuf buf, int count) {
+    List<ItemStack> out = Lists.newArrayListWithCapacity(count);
+    for (int i = 0; i < count; i++) {
+      int id = buf.readVarInt();
+      int amount = buf.readVarInt();
+      CompoundTag tag = buf.readNbt();
+      if (id <= 0) {
+        out.add(ItemStack.EMPTY);
+        continue;
+      }
+      ItemStack stack = new ItemStack(Item.byId(id), amount);
+      if (tag != null) {
+        stack.setTag(tag);
+      }
+      out.add(stack);
+    }
+    return out;
   }
 }

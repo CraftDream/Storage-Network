@@ -24,6 +24,9 @@ public class ItemSlotNetwork {
   private boolean showNumbers;
   private final IGuiPrivate parent;
   private ItemStack stack;
+  private String amountCache;
+  private int amountCacheSize = -1;
+  private boolean amountCacheShift;
 
   public ItemSlotNetwork(IGuiPrivate parent, ItemStack stack, int x, int y, int size, int guiLeft, int guiTop, boolean number) {
     this.x = x;
@@ -41,30 +44,32 @@ public class ItemSlotNetwork {
   }
 
   public void drawSlot(GuiGraphics poseStack, Font font, int mx, int my) {
+    drawSlot(poseStack, font, isMouseOverSlot(mx, my));
+  }
+
+  /**
+   * @param hovered
+   *          pre-computed by NetworkWidget (O(1) grid math) so the slot does not have to
+   *          run its own hit test, and so the amount string is only formatted when the
+   *          stack or the shift state actually changed.
+   */
+  public void drawSlot(GuiGraphics poseStack, Font font, boolean hovered) {
     if (!getStack().isEmpty()) {
       //      poseStack.pushPose();
-      String amount;
-      //cant sneak in gui
-      //default to short form, show full amount if sneak
-      if (Screen.hasShiftDown()) {
-        amount = size + "";
-      }
-      else {
-        amount = UtilInventory.formatLargeNumber(size);
-      }
       final float scale = 0.85F;
-      PoseStack viewModelPose = RenderSystem.getModelViewStack();
-      viewModelPose.pushPose();
-      viewModelPose.translate(x + 3, y + 3, 0);
-      viewModelPose.scale(scale, scale, scale);
-      viewModelPose.translate(-1 * x, -1 * y, 0);
-      RenderSystem.applyModelViewMatrix();
-      if (isShowNumbers() && size > 1) {
-        poseStack.renderItemDecorations(font, stack, x, y, amount);
+      boolean showCount = isShowNumbers() && size > 1;
+      if (showCount) {
+        PoseStack viewModelPose = RenderSystem.getModelViewStack();
+        viewModelPose.pushPose();
+        viewModelPose.translate(x + 3, y + 3, 0);
+        viewModelPose.scale(scale, scale, scale);
+        viewModelPose.translate(-1 * x, -1 * y, 0);
+        RenderSystem.applyModelViewMatrix();
+        poseStack.renderItemDecorations(font, stack, x, y, getAmountText());
+        viewModelPose.popPose();
+        RenderSystem.applyModelViewMatrix();
       }
-      viewModelPose.popPose();
-      RenderSystem.applyModelViewMatrix();
-      if (isMouseOverSlot(mx, my)) {
+      if (hovered) {
         int j1 = x;
         int k1 = y;
         RenderSystem.colorMask(true, true, true, false);
@@ -74,7 +79,27 @@ public class ItemSlotNetwork {
       }
       poseStack.renderItem(stack, x, y);
       //      Minecraft.getInstance().getItemRenderer().renderAndDecorateItem(poseStack, getStack(), x, y);
+      // Durability bar for damaged tools/weapons. Vanilla draws it inside renderItemDecorations,
+      // but this widget used to call that only when a count label was needed (size > 1), so
+      // damageable items (always stacked to 1) never showed their durability here.
+      // An empty label keeps renderItemDecorations from drawing a second count string.
+      if (!showCount && stack.isDamaged()) {
+        poseStack.renderItemDecorations(font, stack, x, y, "");
+      }
     }
+  }
+
+  /**
+   * Amount label, cached: formatting ran for every visible slot on every frame before.
+   */
+  private String getAmountText() {
+    boolean shift = Screen.hasShiftDown();
+    if (amountCache == null || amountCacheSize != size || amountCacheShift != shift) {
+      amountCache = shift ? String.valueOf(size) : UtilInventory.formatLargeNumber(size);
+      amountCacheSize = size;
+      amountCacheShift = shift;
+    }
+    return amountCache;
   }
 
   public void drawTooltip(GuiGraphics ms, int mx, int my) {

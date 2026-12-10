@@ -3,13 +3,17 @@ package com.lothrazar.storagenetwork.gui;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import com.google.common.base.Joiner;
 import com.google.common.collect.Lists;
 import com.lothrazar.storagenetwork.StorageNetworkMod;
 import com.lothrazar.storagenetwork.api.EnumSearchPrefix;
+import com.lothrazar.storagenetwork.api.EnumSortType;
 import com.lothrazar.storagenetwork.api.IGuiNetwork;
 import com.lothrazar.storagenetwork.gui.components.ButtonRequest;
 import com.lothrazar.storagenetwork.gui.components.ButtonRequest.TextureEnum;
@@ -62,6 +66,17 @@ public class NetworkWidget {
   public int xNetwork = 8;
   public int yNetwork = 10;
   private final NetworkScreenSize size;
+  // ---- view cache: the visible page is rebuilt only when something actually changed,
+  // instead of re-filtering + re-sorting + re-allocating every frame (the old behaviour
+  // made FPS collapse on networks with thousands of item types).
+  private boolean stacksDirty = true;
+  private String appliedSearch = "";
+  private int appliedPage = -1;
+  private EnumSortType appliedSort = null;
+  private boolean appliedDownwards = false;
+  private final List<ItemStack> filteredBuffer = Lists.newArrayList();
+  private int hoveredSlot = -1;
+  private long lastListRequest = 0L;
 
   public NetworkWidget(IGuiNetwork gui, NetworkScreenSize size) {
     this.gui = gui;
@@ -93,6 +108,7 @@ public class NetworkWidget {
   }
 
   public void init(Font font) {
+    this.stacksDirty = true;
     int x = gui.getGuiLeft() + 81;
     int y = gui.getGuiTop();
     switch (this.size) {
@@ -178,24 +194,55 @@ public class NetworkWidget {
 
   public void setStacks(List<ItemStack> stacks) {
     this.stacks = stacks;
+    this.stacksDirty = true;
   }
 
   public NetworkScreenSize getSize() {
     return size;
   }
 
+  /**
+   * Rebuilds the visible page only when the data or the view settings changed.
+   * Called from renderBg() so it runs once per frame: the check itself is a couple of
+   * string/enum comparisons, the expensive part is skipped.
+   */
   public void applySearchTextToSlots() {
-    String searchText = searchBar.getValue();
-    List<ItemStack> stacksToDisplay = searchText.equals("") ? Lists.newArrayList(stacks) : Lists.newArrayList();
-    if (!searchText.equals("")) {
+    if (!viewNeedsRebuild()) {
+      return;
+    }
+    rebuildView();
+  }
+
+  private boolean viewNeedsRebuild() {
+    String text = searchBar == null ? "" : searchBar.getValue();
+    return stacksDirty
+        || page != appliedPage
+        || !text.equals(appliedSearch)
+        || gui.getSort() != appliedSort
+        || gui.getDownwards() != appliedDownwards;
+  }
+
+  private void rebuildView() {
+    appliedSearch = searchBar == null ? "" : searchBar.getValue();
+    appliedSort = gui.getSort();
+    appliedDownwards = gui.getDownwards();
+    stacksDirty = false;
+    List<ItemStack> stacksToDisplay = filteredBuffer;
+    stacksToDisplay.clear();
+    if (appliedSearch.isEmpty()) {
+      stacksToDisplay.addAll(stacks);
+    }
+    else {
+      String needle = appliedSearch.toLowerCase(Locale.ENGLISH);
       for (ItemStack stack : stacks) {
-        if (doesStackMatchSearch(stack)) {
+        if (doesStackMatchSearch(stack, needle)) {
           stacksToDisplay.add(stack);
         }
       }
     }
     this.sortStackWrappers(stacksToDisplay);
     this.applyScrollPaging(stacksToDisplay);
+    appliedPage = page;
     this.rebuildItemSlots(stacksToDisplay);
   }
 
@@ -209,31 +256,33 @@ public class NetworkWidget {
     }
   }
 
-  private boolean doesStackMatchSearch(ItemStack stack) {
-    String searchText = searchBar.getValue();
-    if (searchText.startsWith(EnumSearchPrefix.MOD.getPrefix())) { //  search modname 
+  /**
+   * @param needle already lower-cased search text (including the leading prefix char)
+   */
+  private boolean doesStackMatchSearch(ItemStack stack, String needle) {
+    if (needle.startsWith(EnumSearchPrefix.MOD.getPrefix())) { //  search modname
       String name = UtilTileEntity.getModNameForItem(stack.getItem());
-      return name.toLowerCase().contains(searchText.toLowerCase().substring(1));
+      return name.contains(needle.substring(1));
     }
-    else if (searchText.startsWith(EnumSearchPrefix.TOOLTIP.getPrefix())) { // search tooltips
+    else if (needle.startsWith(EnumSearchPrefix.TOOLTIP.getPrefix())) { // search tooltips
       String tooltipString;
       Minecraft mc = Minecraft.getInstance();
       List<Component> tooltip = stack.getTooltipLines(mc.player, TooltipFlag.Default.NORMAL);
       List<String> unformattedTooltip = tooltip.stream().map(Component::getString).collect(Collectors.toList());
-      tooltipString = Joiner.on(' ').join(unformattedTooltip).toLowerCase().trim();
-      return tooltipString.contains(searchText.toLowerCase().substring(1));
+      tooltipString = Joiner.on(' ').join(unformattedTooltip).toLowerCase(Locale.ENGLISH).trim();
+      return tooltipString.contains(needle.substring(1));
     }
-    else if (searchText.startsWith(EnumSearchPrefix.TAG.getPrefix())) { // search tags
+    else if (needle.startsWith(EnumSearchPrefix.TAG.getPrefix())) { // search tags
       List<String> joiner = new ArrayList<>();
       for (ResourceLocation oreId : stack.getTags().map((tagKey) -> tagKey.location()).toList()) {
         String oreName = oreId.toString();
         joiner.add(oreName);
       }
-      String dictFinal = Joiner.on(' ').join(joiner).toLowerCase().trim();
-      return dictFinal.contains(searchText.toLowerCase().substring(1));
+      String dictFinal = Joiner.on(' ').join(joiner).toLowerCase(Locale.ENGLISH).trim();
+      return dictFinal.contains(needle.substring(1));
     }
     else {
-      return stack.getHoverName().getString().toLowerCase().contains(searchText.toLowerCase());
+      return stack.getHoverName().getString().toLowerCase(Locale.ENGLISH).contains(needle);
     }
   }
 
@@ -330,11 +379,9 @@ public class NetworkWidget {
   }
 
   public void drawGuiContainerForegroundLayer(GuiGraphics ms, int mouseX, int mouseY, Font font) {
-    for (ItemSlotNetwork slot : slots) {
-      if (slot != null && slot.isMouseOverSlot(mouseX, mouseY)) {
-        slot.drawTooltip(ms, mouseX, mouseY);
-        return; // slots and btns do not overlap
-      }
+    if (hoveredSlot >= 0 && hoveredSlot < slots.size()) {
+      slots.get(hoveredSlot).drawTooltip(ms, mouseX, mouseY);
+      return; // slots and btns do not overlap
     }
     // 
     MutableComponent tooltip = null;
@@ -374,26 +421,67 @@ public class NetworkWidget {
     }
   }
 
+  /**
+   * O(1) mouse -> slot lookup. The old code ran a full region test on every slot twice per
+   * frame (once for the tooltip pass, once for the render pass); on the expanded screen that
+   * was 1000+ hit tests per frame.
+   */
+  private int getSlotAt(double mouseX, double mouseY) {
+    if (slots.isEmpty()) {
+      return -1;
+    }
+    double relX = mouseX - (gui.getGuiLeft() + xNetwork);
+    double relY = mouseY - (gui.getGuiTop() + yNetwork);
+    if (relX < 0 || relY < 0) {
+      return -1;
+    }
+    int col = (int) (relX / SsnConsts.SQ);
+    int row = (int) (relY / SsnConsts.SQ);
+    if (col >= getColumns() || row >= getLines()) {
+      return -1;
+    }
+    // slots are 16x16 inside an 18x18 cell, keep the original dead gap behaviour
+    if (relX - col * SsnConsts.SQ >= 16 || relY - row * SsnConsts.SQ >= 16) {
+      return -1;
+    }
+    int index = row * getColumns() + col;
+    return index < slots.size() ? index : -1;
+  }
+
   public void renderItemSlots(GuiGraphics ms, int mouseX, int mouseY, Font font) {
     stackUnderMouse = ItemStack.EMPTY;
-    for (ItemSlotNetwork slot : slots) {
-      slot.drawSlot(ms, font, mouseX, mouseY);
-      if (slot.isMouseOverSlot(mouseX, mouseY)) {
+    hoveredSlot = getSlotAt(mouseX, mouseY);
+    for (int i = 0; i < slots.size(); i++) {
+      ItemSlotNetwork slot = slots.get(i);
+      boolean hovered = i == hoveredSlot;
+      slot.drawSlot(ms, font, hovered);
+      if (hovered) {
         stackUnderMouse = slot.getStack();
       }
-    }
-    if (slots.isEmpty()) {
-      stackUnderMouse = ItemStack.EMPTY;
     }
   }
 
   public boolean charTyped(char typedChar, int keyCode) {
     if (searchBar.isFocused() && searchBar.charTyped(typedChar, keyCode)) {
-      PacketRegistry.INSTANCE.sendToServer(new RequestMessage(0, ItemStack.EMPTY, false, false));
+      requestNetworkRefresh();
       syncTextToJei();
       return true;
     }
     return false;
+  }
+
+  /**
+   * Ask the server for a fresh stack list, throttled: every keystroke used to fire a full
+   * list packet (one ItemStack NBT blob per item type), which is what made typing in the
+   * search bar stutter on big networks. Local filtering already happens instantly.
+   */
+  private void requestNetworkRefresh() {
+    long now = System.currentTimeMillis();
+    if (now - lastListRequest < 500L) {
+      return;
+    }
+    lastListRequest = now;
+    PacketRegistry.INSTANCE.sendToServer(new RequestMessage(0, ItemStack.EMPTY, false, false));
   }
 
   public void mouseClicked(double mouseX, double mouseY, int mouseButton) {
@@ -444,21 +532,26 @@ public class NetworkWidget {
   }
 
   public void sortStackWrappers(List<ItemStack> stacksToDisplay) {
+    final int mul = gui.getDownwards() ? -1 : 1;
+    final EnumSortType sortType = gui.getSort();
+    if (sortType == EnumSortType.AMOUNT) {
+      // counts are already on the stack, no key table needed
+      Collections.sort(stacksToDisplay, (a, b) -> Integer.compare(b.getCount(), a.getCount()) * mul);
+      return;
+    }
+    // getHoverName().getString() / mod lookup used to run inside the comparator, i.e.
+    // O(n log n) component->string conversions per rebuild. Build the key table once instead.
+    final Map<ItemStack, String> keys = new IdentityHashMap<>(Math.max(16, stacksToDisplay.size() * 2));
+    for (ItemStack stack : stacksToDisplay) {
+      keys.put(stack, sortType == EnumSortType.NAME
+          ? stack.getHoverName().getString()
+          : UtilTileEntity.getModNameForItem(stack.getItem()));
+    }
     Collections.sort(stacksToDisplay, new Comparator<ItemStack>() {
 
-      final int mul = gui.getDownwards() ? -1 : 1;
-
       @Override
-      public int compare(ItemStack o2, ItemStack o1) {
-        switch (gui.getSort()) {
-          case AMOUNT:
-            return Integer.compare(o1.getCount(), o2.getCount()) * mul;
-          case NAME:
-            return o2.getHoverName().getString().compareToIgnoreCase(o1.getHoverName().getString()) * mul;
-          case MOD:
-            return UtilTileEntity.getModNameForItem(o2.getItem()).compareToIgnoreCase(UtilTileEntity.getModNameForItem(o1.getItem())) * mul;
-        }
-        return 0;
+      public int compare(ItemStack a, ItemStack b) {
+        return keys.get(a).compareToIgnoreCase(keys.get(b)) * mul;
       }
     });
   }

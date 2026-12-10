@@ -1,6 +1,7 @@
 package com.lothrazar.storagenetwork.block.main;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -25,7 +26,6 @@ import com.lothrazar.storagenetwork.util.Batch;
 import com.lothrazar.storagenetwork.util.RequestBatch;
 import com.lothrazar.storagenetwork.util.StackProvider;
 import com.lothrazar.storagenetwork.util.UtilInventory;
-import com.lothrazar.storagenetwork.util.UtilTileEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
@@ -52,6 +52,11 @@ public class NetworkModule {
   NetworkCache ch = new NetworkCache();
   private Set<DimPos> connectables = new HashSet<>();
   private boolean shouldRefresh = true;
+  // resolved capabilities are stable objects: cache them until the network topology is
+  // invalidated, instead of re-resolving a capability + re-sorting for every single
+  // getStacks/getAmount/insert/request call (a click used to do that 3+ times).
+  private Set<IConnectableLink> cachedStorage = null;
+  private List<IConnectableLink> cachedSortedStorage = null;
 
   /**
    * gets list of validated connected nodes, ignoring content or subtype
@@ -94,20 +99,45 @@ public class NetworkModule {
    */
   public List<ItemStack> getStacks(boolean isFiltered) {
     selfValidate();
-    List<ItemStack> stacks = Lists.newArrayList();
     try {
-      for (IConnectableLink storage : getConnectableStorage()) {
-        //TODO: get Unsorted? 
-        for (ItemStack stack : storage.getStoredStacks(isFiltered)) {
-          if (stack == null || stack.isEmpty()) {
-            continue;
-          }
-          UtilTileEntity.addOrMergeIntoList(stacks, stack);
-        }
-      }
+      return collectStacks(getConnectableStorage(), isFiltered);
     }
     catch (Exception e) {
       StorageNetworkMod.LOGGER.info("3rd party storage mod has an error", e);
+    }
+    return Lists.newArrayList();
+  }
+
+  /**
+   * Merges every stored stack into one list per item type.
+   *
+   * The old version scanned the whole result list for every single stack
+   * (O(slots x itemTypes), each step a full NBT compare), which is what made big networks
+   * stall the server tick. Now stacks are bucketed by Item first, so only equal-item
+   * candidates are compared.
+   */
+  private List<ItemStack> collectStacks(Collection<IConnectableLink> storages, boolean isFiltered) {
+    List<ItemStack> stacks = Lists.newArrayList();
+    Map<Item, List<ItemStack>> buckets = new HashMap<>();
+    for (IConnectableLink storage : storages) {
+      for (ItemStack stack : storage.getStoredStacks(isFiltered)) {
+        if (stack == null || stack.isEmpty()) {
+          continue;
+        }
+        List<ItemStack> bucket = buckets.computeIfAbsent(stack.getItem(), k -> new ArrayList<>());
+        boolean merged = false;
+        for (ItemStack existing : bucket) {
+          if (ItemHandlerHelper.canItemStacksStack(stack, existing)) {
+            existing.setCount(existing.getCount() + stack.getCount());
+            merged = true;
+            break;
+          }
+        }
+        if (!merged) {
+          bucket.add(stack);
+          stacks.add(stack);
+        }
+      }
     }
     return stacks;
   }
@@ -126,21 +156,13 @@ public class NetworkModule {
   public List<ItemStack> getSortedStacks() {
     selfValidate();
     boolean isFiltered = true;
-    List<ItemStack> stacks = Lists.newArrayList();
     try {
-      for (IConnectableLink storage : getSortedConnectableStorage()) {
-        for (ItemStack stack : storage.getStoredStacks(isFiltered)) {
-          if (stack == null || stack.isEmpty()) {
-            continue;
-          }
-          UtilTileEntity.addOrMergeIntoList(stacks, stack);
-        }
-      }
+      return collectStacks(getSortedConnectableStorage(), isFiltered);
     }
     catch (Exception e) {
       StorageNetworkMod.LOGGER.info("3rd party storage mod has an error", e);
     }
-    return stacks;
+    return Lists.newArrayList();
   }
 
   /**
@@ -154,11 +176,20 @@ public class NetworkModule {
       return 0;
     }
     int totalCount = 0;
-    for (ItemStack stack : getStacks()) {
-      if (!filter.match(stack)) {
-        continue;
+    try {
+      // walk the storages directly: building and merging the full stack list just to add
+      // up counts was pure overhead on big networks
+      for (IConnectableLink storage : getConnectableStorage()) {
+        for (ItemStack stack : storage.getStoredStacks(true)) {
+          if (stack == null || stack.isEmpty() || !filter.match(stack)) {
+            continue;
+          }
+          totalCount += stack.getCount();
+        }
       }
-      totalCount += stack.getCount();
+    }
+    catch (Exception e) {
+      StorageNetworkMod.LOGGER.info("3rd party storage mod has an error", e);
     }
     return totalCount;
   }
@@ -172,6 +203,7 @@ public class NetworkModule {
     try {
       this.connectables = this.getConnectables(masterPos);
       this.shouldRefresh = false;
+      invalidateStorageCache();
       masterPos.getWorld().getChunk(masterPos.getBlockPos()).setUnsaved(true);
     }
     catch (Throwable e) {
@@ -192,6 +224,12 @@ public class NetworkModule {
    */
   public void setShouldRefresh() {
     shouldRefresh = true;
+    invalidateStorageCache();
+  }
+
+  private void invalidateStorageCache() {
+    this.cachedStorage = null;
+    this.cachedSortedStorage = null;
   }
 
   public int getConnectableSize() {
@@ -416,10 +454,15 @@ public class NetworkModule {
   }
 
   private List<IConnectableLink> getSortedConnectableStorage() {
+    List<IConnectableLink> cached = this.cachedSortedStorage;
+    if (cached != null) {
+      return cached;
+    }
     try {
       Set<IConnectableLink> storage = getConnectableStorage();
       Stream<IConnectableLink> stream = storage.stream();
       List<IConnectableLink> sorted = stream.sorted(Comparator.comparingInt(IConnectableLink::getPriority)).collect(Collectors.toList());
+      this.cachedSortedStorage = sorted;
       return sorted;
     }
     catch (Exception e) {
@@ -432,6 +475,10 @@ public class NetworkModule {
   }
 
   private Set<IConnectableLink> getConnectableStorage() {
+    Set<IConnectableLink> cached = this.cachedStorage;
+    if (cached != null) {
+      return cached;
+    }
     // Deterministic order: sort by the connectable's own position so when two
     // link cables aim at the same inventory we always pick the same winner
     // (no flicker between refreshes).
@@ -462,6 +509,7 @@ public class NetworkModule {
       }
       result.add(capConnect);
     }
+    this.cachedStorage = result;
     return result;
   }
 

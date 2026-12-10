@@ -49,8 +49,6 @@ public class ScreenNetworkExpandedRemote extends AbstractNetworkScreen<Container
     final int yCenter = (this.height - this.imageHeight) / 2;
     network.renderBgExpanded(ms, partialTicks, mouseX, mouseY, xCenter, yCenter);
     network.applySearchTextToSlots();
-    //update network
-    network.applySearchTextToSlots();
     network.renderItemSlots(ms, mouseX, mouseY, font);
   }
 

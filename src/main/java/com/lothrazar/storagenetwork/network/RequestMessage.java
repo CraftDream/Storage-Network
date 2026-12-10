@@ -57,7 +57,18 @@ public class RequestMessage {
         StorageNetworkMod.log("Request message cancelled, null tile");
         return;
       }
-      int in = root.getNetwork().getAmount(new ItemStackMatcher(message.stack, false, true));
+      // One list build up front: the count used to need its own full network scan
+      // (with a full merge) before the request scan even started.
+      List<ItemStack> list = root.getNetwork().getSortedStacks();
+      ItemStackMatcher amountMatcher = new ItemStackMatcher(message.stack, false, true);
+      int in = 0;
+      if (!message.stack.isEmpty()) {
+        for (ItemStack known : list) {
+          if (amountMatcher.match(known)) {
+            in += known.getCount();
+          }
+        }
+      }
       ItemStack stack;
       boolean isLeftClick = message.mouseButton == UtilTileEntity.MOUSE_BTN_LEFT;
       boolean isRightClick = message.mouseButton == UtilTileEntity.MOUSE_BTN_RIGHT;
@@ -95,8 +106,9 @@ public class RequestMessage {
           PacketRegistry.INSTANCE.sendTo(new StackResponseClientMessage(stack),
               player.connection.connection, NetworkDirection.PLAY_TO_CLIENT);
         }
+        // contents changed, rebuild once for the refresh packet
+        list = root.getNetwork().getSortedStacks();
       }
-      List<ItemStack> list = root.getNetwork().getSortedStacks();
       PacketRegistry.INSTANCE.sendTo(new StackRefreshClientMessage(list, new ArrayList<>()),
           player.connection.connection, NetworkDirection.PLAY_TO_CLIENT);
       player.containerMenu.broadcastChanges();
