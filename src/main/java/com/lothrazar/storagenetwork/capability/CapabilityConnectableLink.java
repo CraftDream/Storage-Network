@@ -99,6 +99,24 @@ public class CapabilityConnectableLink implements IConnectableLink, INBTSerializ
 
   @Override
   public ItemStack insertStack(ItemStack stack, boolean simulate) {
+    return insertImpl(stack, simulate, true, true);
+  }
+
+  @Override
+  public ItemStack insertIntoExistingStacks(ItemStack stack, boolean simulate) {
+    return insertImpl(stack, simulate, true, false);
+  }
+
+  @Override
+  public ItemStack insertIntoEmptySlots(ItemStack stack, boolean simulate) {
+    return insertImpl(stack, simulate, false, true);
+  }
+
+  /**
+   * @param topUpExisting fill matching partial stacks first
+   * @param useEmptySlots then put the remainder into empty slots
+   */
+  private ItemStack insertImpl(ItemStack stack, boolean simulate, boolean topUpExisting, boolean useEmptySlots) {
     // If this storage is configured to only import into the network, do not
     // insert into the storage, but abort immediately.
     if (filterDirection == EnumStorageDirection.IN) {
@@ -117,11 +135,28 @@ public class CapabilityConnectableLink implements IConnectableLink, INBTSerializ
       if (itemHandler == null) {
         return stack;
       }
-      //      if (itemHandler instanceof ExchangeItemStackHandler) {
-      //        StorageNetwork.log("cannot loop back a network insert into ExchangeItemStackHandler");
-      //        return stack;
-      //      }
-      return ItemHandlerHelper.insertItemStacked(itemHandler, stack, simulate);
+      if (topUpExisting) {
+        for (int slot = 0; slot < itemHandler.getSlots(); slot++) {
+          ItemStack in = itemHandler.getStackInSlot(slot);
+          if (!in.isEmpty() && ItemHandlerHelper.canItemStacksStackRelaxed(in, stack)) {
+            stack = itemHandler.insertItem(slot, stack, simulate);
+            if (stack.isEmpty()) {
+              return ItemStack.EMPTY;
+            }
+          }
+        }
+      }
+      if (useEmptySlots) {
+        for (int slot = 0; slot < itemHandler.getSlots(); slot++) {
+          if (itemHandler.getStackInSlot(slot).isEmpty()) {
+            stack = itemHandler.insertItem(slot, stack, simulate);
+            if (stack.isEmpty()) {
+              return ItemStack.EMPTY;
+            }
+          }
+        }
+      }
+      return stack;
     }
     catch (Exception e) {
       StorageNetworkMod.LOGGER.error("Insert stack error from other block ", e);
@@ -285,6 +320,38 @@ public class CapabilityConnectableLink implements IConnectableLink, INBTSerializ
       return ItemStack.EMPTY;
     }
     return itemHandler.extractItem(slot, amount, simulate);
+  }
+
+  @Override
+  public int getSlotCount() {
+    IItemHandler itemHandler = resolveHandler();
+    return itemHandler == null ? 0 : itemHandler.getSlots();
+  }
+
+  @Override
+  public ItemStack getSlotStack(int slot) {
+    IItemHandler itemHandler = resolveHandler();
+    if (itemHandler == null || slot < 0 || slot >= itemHandler.getSlots()) {
+      return ItemStack.EMPTY;
+    }
+    return itemHandler.getStackInSlot(slot).copy();
+  }
+
+  @Override
+  public ItemStack insertIntoSlot(int slot, ItemStack stack, boolean simulate) {
+    IItemHandler itemHandler = resolveHandler();
+    if (itemHandler == null || slot < 0 || slot >= itemHandler.getSlots()) {
+      return stack;
+    }
+    return itemHandler.insertItem(slot, stack, simulate);
+  }
+
+  private IItemHandler resolveHandler() {
+    if (inventoryFace == null || connectable == null || connectable.getPos() == null) {
+      return null;
+    }
+    DimPos inventoryPos = connectable.getPos().offset(inventoryFace);
+    return inventoryPos.getCapability(ForgeCapabilities.ITEM_HANDLER, inventoryFace.getOpposite());
   }
 
   @Override

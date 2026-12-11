@@ -15,7 +15,7 @@ import net.minecraftforge.fml.ModList;
 public class ScreenNetworkInventory extends AbstractNetworkScreen<ContainerNetworkInventory> {
 
   protected int HEIGHT = 256;
-  public int WIDTH = 176;
+  public int WIDTH = 182;
   private final ResourceLocation texture = new ResourceLocation(StorageNetworkMod.MODID, "textures/gui/inventory.png");
   protected final NetworkWidget network;
   private TileInventory tile;
@@ -41,6 +41,7 @@ public class ScreenNetworkInventory extends AbstractNetworkScreen<ContainerNetwo
     if (ModList.get().isLoaded("jei")) {
       addRenderableWidget(network.jeiBtn);
     }
+    addRenderableWidget(network.tidyBtn);
   }
 
   @Override
@@ -50,6 +51,7 @@ public class ScreenNetworkInventory extends AbstractNetworkScreen<ContainerNetwo
     ms.blit(texture, xCenter, yCenter, 0, 0, imageWidth, imageHeight);
     network.applySearchTextToSlots();
     network.renderItemSlots(ms, mouseX, mouseY, font);
+    network.renderScrollbar(ms, mouseX, mouseY);
   }
   // all the IGUINETWORK implementations
 

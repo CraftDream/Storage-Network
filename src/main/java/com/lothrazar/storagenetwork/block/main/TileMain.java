@@ -7,6 +7,7 @@ import com.lothrazar.storagenetwork.api.EnumStorageDirection;
 import com.lothrazar.storagenetwork.api.IConnectable;
 import com.lothrazar.storagenetwork.api.IConnectableItemAutoIO;
 import com.lothrazar.storagenetwork.api.IConnectableItemProcessing;
+import com.lothrazar.storagenetwork.api.NetworkAccess;
 import com.lothrazar.storagenetwork.capability.handler.ItemStackMatcher;
 import com.lothrazar.storagenetwork.registry.SsnRegistry;
 import com.lothrazar.storagenetwork.registry.StorageNetworkCapabilities;
@@ -22,13 +23,48 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
-public class TileMain extends BlockEntity {
+public class TileMain extends BlockEntity implements NetworkAccess {
 
   //currently this has one network
   private NetworkModule nw = new NetworkModule();
 
   public TileMain(BlockPos pos, BlockState state) {
     super(SsnRegistry.Tiles.MASTER.get(), pos, state);
+  }
+
+  @Override
+  public void setLevel(Level level) {
+    super.setLevel(level);
+    if (level != null && !level.isClientSide) {
+      GlobalNetwork.get().register(this);
+    }
+  }
+
+  @Override
+  public void setRemoved() {
+    GlobalNetwork.get().unregister(this);
+    super.setRemoved();
+  }
+
+  // ---- NetworkAccess (a single network) ----
+  @Override
+  public List<ItemStack> getStacks() {
+    return nw.getStacks();
+  }
+
+  @Override
+  public List<ItemStack> getSortedStacks() {
+    return nw.getSortedStacks();
+  }
+
+  @Override
+  public int getAmount(ItemStackMatcher filter) {
+    return nw.getAmount(filter);
+  }
+
+  @Override
+  public void tidy() {
+    nw.tidyNetwork();
   }
 
   public NetworkModule getNetwork() {
@@ -122,20 +158,31 @@ public class TileMain extends BlockEntity {
       return;
     }
     refresh();
+    // Optional IO throttle: run auto import/export/processing every N ticks (default 1 = every tick).
+    int ioInterval = 1;
+    try {
+      ioInterval = Math.max(1, StorageNetworkMod.CONFIG.ioTickInterval());
+    }
+    catch (Exception e) {
+      ioInterval = 1;
+    }
+    if (ioInterval > 1 && (level.getGameTime() % ioInterval) != 0) {
+      return;
+    }
     RequestBatch requestBatch = new RequestBatch();
     int exportCableCount = 0;
-    for (IConnectable connectable : nw.getConnectables()) {
+    for (IConnectable connectable : nw.getCachedConnectables()) {
       if (connectable == null || connectable.getPos() == null) {
         continue;
       }
       //does it have processing capability?
       //in practice it will not have both, its either IO or processing
-      IConnectableItemProcessing processingCap = connectable.getPos().getCapability(StorageNetworkCapabilities.PROCESSING_CAPABILITY, null);
+      IConnectableItemProcessing processingCap = nw.getProcessingCap(connectable.getPos());
       if (processingCap != null && isRunnable(connectable)) {
         processingCap.execute(this);
       }
       //now  try running all import and export capabilities, known as IO
-      IConnectableItemAutoIO ioCap = connectable.getPos().getCapability(StorageNetworkCapabilities.CONNECTABLE_AUTO_IO, null);
+      IConnectableItemAutoIO ioCap = nw.getAutoIoCap(connectable.getPos());
       if (ioCap != null && isRunnable(connectable)) {
         // Give the storage a chance to have a cooldown or other conditions that prevent it from running
         if (!ioCap.canRunNow(connectable.getPos(), this)) {
@@ -172,10 +219,15 @@ public class TileMain extends BlockEntity {
 
   private void refresh() {
     if (level == null) return;
+    boolean topologyChanged = nw.shouldRefresh();
     //refresh time in config, default 200 ticks aka 10 seconds
-    if ((level.getGameTime() % StorageNetworkMod.CONFIG.refreshTicks() == 0)
-        || nw.shouldRefresh()) {
+    if ((level.getGameTime() % StorageNetworkMod.CONFIG.refreshTicks() == 0) || topologyChanged) {
       nw.doRefresh(this.getDimPos());
+      // Only recompute forced chunks when the topology actually changed (or a load cap needs enforcing),
+      // instead of every periodic refresh — cheaper with many loaded networks.
+      if (!level.isClientSide && (topologyChanged || GlobalNetwork.get().isLoadingPolicyActive())) {
+        GlobalNetwork.get().refreshChunks(this);
+      }
     }
   }
 }

@@ -29,6 +29,9 @@ public class ConfigRegistry {
   public static IntValue RECIPEMAXTAGS;
   private static ConfigValue<List<String>> CABLEIGNORELIST;
   public static BooleanValue enableFacades;
+  private static BooleanValue GLOBAL_FORCE_LOAD;
+  private static IntValue GLOBAL_MAX_LOADED;
+  private static IntValue IO_TICK_INTERVAL;
   static {
     initConfig();
   }
@@ -61,6 +64,14 @@ public class ConfigRegistry {
         .defineInRange("remoteMaxRange", -1, -1, Integer.MAX_VALUE / 256);
     RECIPEMAXTAGS = COMMON_BUILDER.comment("\r\n When matching items to recipes in the JEI + button, this is the maximum number of tags to serialize over the network when on a server.  Reduce if you get errors relating to Packet Sizes being too large (Minecraft 1.12.2 had this hardcoded at 5).")
         .defineInRange("jeiMaximumRecipeTags", 64, 5, 128);
+    GLOBAL_FORCE_LOAD = COMMON_BUILDER.comment("\r\n Global network: keep the chunk of every registered network (controller + all connected chests) force-loaded so a Remote can see the sum of ALL networks across dimensions. "
+        + "This is heavy on big bases; set to false to only aggregate networks that happen to be loaded (much lighter, but far/unloaded networks are not counted).")
+        .define("globalNetwork.forceLoadAll", true);
+    GLOBAL_MAX_LOADED = COMMON_BUILDER.comment("\r\n Global network safety cap: if >= 0 and globalNetwork.forceLoadAll is on, force-load at most this many networks (keeps the most-recently-registered ones, releases the rest). -1 = unlimited.")
+        .defineInRange("globalNetwork.maxForceLoadedNetworks", -1, -1, 4096);
+    IO_TICK_INTERVAL = COMMON_BUILDER.comment("\r\n Run auto import/export/processing once every N ticks instead of every tick. 1 = every tick (default, unchanged). "
+        + "Raise to 2-4 to cut per-tick cost on big bases (transfers happen a bit less often).")
+        .defineInRange("ioTickInterval", 1, 1, 200);
     //
     COMMON_BUILDER.push("facades");
     list = Arrays.asList("minecraft:ladder", "minecraft:double_plant", "minecraft:waterlily",
@@ -109,5 +120,17 @@ public class ConfigRegistry {
 
   public List<String> ignorelist() {
     return IGNORELIST.get();
+  }
+
+  public boolean forceLoadAllNetworks() {
+    return GLOBAL_FORCE_LOAD.get();
+  }
+
+  public int maxForceLoadedNetworks() {
+    return GLOBAL_MAX_LOADED.get();
+  }
+
+  public int ioTickInterval() {
+    return IO_TICK_INTERVAL.get();
   }
 }

@@ -45,53 +45,12 @@ public class UtilRemote {
 
   @SuppressWarnings("deprecation")
   public static boolean openRemote(Level world, Player player, ItemStack itemStackIn, MenuProvider theRemoteItem) {
-    DimPos dp = DimPos.getPosStored(itemStackIn);
-    if (dp == null) {
-      //unbound or invalid data
-      UtilTileEntity.statusMessage(player, "item.remote.notconnected");
-      return false;
-    }
-    //assume we are in the same world
-    BlockPos posTarget = dp.getBlockPos();
-    if (ConfigRegistry.ITEMRANGE.get() != -1) {
-      double distance = player.distanceToSqr(posTarget.getX() + 0.5D, posTarget.getY() + 0.5D, posTarget.getZ() + 0.5D);
-      if (distance >= ConfigRegistry.ITEMRANGE.get()) {
-        UtilTileEntity.statusMessage(player, "item.remote.outofrange");
-        return false;
-      }
-    }
-    //else it is -1 so dont even check distance
-    //k now server only 
     if (world.isClientSide) {
       return false;
     }
-    //now check the dimension world
-    ServerLevel serverTargetWorld = null;
-    try {
-      serverTargetWorld = DimPos.stringDimensionLookup(dp.getDimension(), world.getServer());
-      if (serverTargetWorld == null) {
-        StorageNetworkMod.LOGGER.error("Missing dimension key " + dp.getDimension());
-      }
-    }
-    catch (Exception e) {
-      //
-      StorageNetworkMod.LOGGER.error("unknown exception on dim " + dp.getDimension(), e);
-      return false;
-    }
-    //now check is the area chunk loaded
-    if (!serverTargetWorld.isAreaLoaded(posTarget, 1)) {
-      UtilTileEntity.chatMessage(player, "item.remote.notloaded");
-      StorageNetworkMod.LOGGER.info(UtilTileEntity.lang("item.remote.notloaded") + posTarget);
-      return false;
-    }
-    BlockEntity tile = serverTargetWorld.getBlockEntity(posTarget);
-    if (tile instanceof TileMain) {
-      NetworkHooks.openScreen((ServerPlayer) player, theRemoteItem);
-      return true;
-    }
-    else {
-      player.displayClientMessage(Component.translatable("item.remote.notfound"), true);
-      return false;
-    }
+    // Remotes are no longer bound to a single network: they open the global aggregate of every
+    // network (see GlobalNetwork), so there is no DimPos / range / chunk-loaded check to do here.
+    NetworkHooks.openScreen((ServerPlayer) player, theRemoteItem);
+    return true;
   }
 }

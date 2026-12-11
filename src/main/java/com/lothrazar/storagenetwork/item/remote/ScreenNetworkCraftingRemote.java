@@ -15,7 +15,7 @@ import net.minecraftforge.fml.ModList;
 public class ScreenNetworkCraftingRemote extends AbstractNetworkScreen<ContainerNetworkCraftingRemote> {
 
   private static final int HEIGHT = 256;
-  private static final int WIDTH = 176;
+  private static final int WIDTH = 182;
   private static final ResourceLocation textureCraft = new ResourceLocation(StorageNetworkMod.MODID, "textures/gui/request.png");
   private final NetworkWidget network;
   private final ItemStack remote;
@@ -44,16 +44,18 @@ public class ScreenNetworkCraftingRemote extends AbstractNetworkScreen<Container
     if (ModList.get().isLoaded("jei")) {
       addRenderableWidget(network.jeiBtn);
     }
+    addRenderableWidget(network.tidyBtn);
   }
 
   @Override
   protected void renderBg(GuiGraphics ms, float partialTicks, int mouseX, int mouseY) {
-    final int xCenter = (width - imageWidth) / 2;
-    final int yCenter = (height - imageHeight) / 2;
+    final int xCenter = this.leftPos;
+    final int yCenter = this.topPos;
     ms.blit(textureCraft, xCenter, yCenter, 0, 0, this.imageWidth, this.imageHeight);
     //update network
     network.applySearchTextToSlots();
     network.renderItemSlots(ms, mouseX, mouseY, font);
+    network.renderScrollbar(ms, mouseX, mouseY);
   }
 
   @Override

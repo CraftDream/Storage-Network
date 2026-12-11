@@ -255,3 +255,21 @@ task cleanJar {
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8' // Use the UTF-8 charset for Java compilation
 }
+
+// Opt-in headless correctness/stress tests (scripts/bench/*.java). NOT wired into `check` on
+// purpose, so normal builds stay fast; run explicitly with: gradlew stressTest
+tasks.register('stressTest') {
+    group = 'verification'
+    description = 'Run the headless conservation/merge/cache stress model tests in scripts/bench'
+    doLast {
+        def javaExe = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(17) }.get().executablePath.asFile.absolutePath
+        def files = ['MergeEquiv.java', 'CrossNetConservation.java', 'OptLogicTest.java', 'MultiPlayerConservation.java']
+        files.each { f ->
+            println "==== stress test: ${f} ===="
+            exec {
+                workingDir project.projectDir
+                commandLine javaExe, "scripts/bench/${f}"
+            }
+        }
+    }
+}

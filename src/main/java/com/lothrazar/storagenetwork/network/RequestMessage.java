@@ -52,14 +52,15 @@ public class RequestMessage {
       else {
         StorageNetworkMod.log("Bad container");
       }
-      if (root == null) {
+      com.lothrazar.storagenetwork.api.NetworkAccess net = ctr != null ? ctr.getNet() : null;
+      if (net == null) {
         //maybe the table broke after doing this, rare case
         StorageNetworkMod.log("Request message cancelled, null tile");
         return;
       }
       // One list build up front: the count used to need its own full network scan
       // (with a full merge) before the request scan even started.
-      List<ItemStack> list = root.getNetwork().getSortedStacks();
+      List<ItemStack> list = net.getSortedStacks();
       ItemStackMatcher amountMatcher = new ItemStackMatcher(message.stack, false, true);
       int in = 0;
       if (!message.stack.isEmpty()) {
@@ -86,13 +87,13 @@ public class RequestMessage {
       boolean ore = false;
       boolean nbt = true;
       //try NBT first
-      stack = root.request(
+      stack = net.request(
           new ItemStackMatcher(message.stack, ore, nbt),
           sizeRequested, false);
       if (stack.isEmpty()) {
         //try again with NBT as false, ONLY if true didnt work
         nbt = false;
-        stack = root.request(
+        stack = net.request(
             new ItemStackMatcher(message.stack, ore, nbt),
             sizeRequested, false);
       }
@@ -107,7 +108,7 @@ public class RequestMessage {
               player.connection.connection, NetworkDirection.PLAY_TO_CLIENT);
         }
         // contents changed, rebuild once for the refresh packet
-        list = root.getNetwork().getSortedStacks();
+        list = net.getSortedStacks();
       }
       PacketRegistry.INSTANCE.sendTo(new StackRefreshClientMessage(list, new ArrayList<>()),
           player.connection.connection, NetworkDirection.PLAY_TO_CLIENT);

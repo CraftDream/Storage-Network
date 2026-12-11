@@ -41,6 +41,26 @@ public interface IConnectableLink {
   ItemStack insertStack(ItemStack stack, boolean simulate);
 
   /**
+   * Top up existing (partially filled) stacks of the same item only — never opens new slots.
+   * The network calls this across every storage before {@link #insertIntoEmptySlots} so identical
+   * items consolidate into existing stacks instead of being scattered one-per-slot.
+   *
+   * @return the remainder that did not fit into existing stacks
+   */
+  default ItemStack insertIntoExistingStacks(ItemStack stack, boolean simulate) {
+    return insertStack(stack, simulate); // unknown implementations keep the old behaviour
+  }
+
+  /**
+   * Insert into EMPTY slots only — never tops up existing stacks.
+   *
+   * @return the remainder that did not fit into empty slots
+   */
+  default ItemStack insertIntoEmptySlots(ItemStack stack, boolean simulate) {
+    return ItemStack.EMPTY; // safety net; real storages override this
+  }
+
+  /**
    * This is called whenever a stack is requested from the network. If your storage can not supply it, return an empty itemstack. Otherwise return a matching stack. If its not a simulation actually
    * remove the stack from your storage!
    *
@@ -84,6 +104,21 @@ public interface IConnectableLink {
   void setFilter(int value, ItemStack copy);
 
   public ItemStack extractFromSlot(int slot, int amount, boolean simulate);
+
+  /** Number of raw slots in the underlying inventory (for tidy). 0 if none. */
+  default int getSlotCount() {
+    return 0;
+  }
+
+  /** Copy of the stack in the given raw slot (for tidy). */
+  default ItemStack getSlotStack(int slot) {
+    return ItemStack.EMPTY;
+  }
+
+  /** Insert into a SPECIFIC raw slot (for tidy). Returns the remainder. */
+  default ItemStack insertIntoSlot(int slot, ItemStack stack, boolean simulate) {
+    return stack;
+  }
 
   void addToStackProviderBatch(Batch<StackProvider> availableItems);
 

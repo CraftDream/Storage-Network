@@ -67,7 +67,7 @@ public class RecipeMessage {
         return;
       }
       ContainerNetwork ctr = (ContainerNetwork) player.containerMenu;
-      TileMain main = ctr.getTileMain();
+      com.lothrazar.storagenetwork.api.NetworkAccess main = ctr.getNet();
       if (main == null) {
         StorageNetworkMod.log("Recipe message cancelled, null tile " + ctr);
         return;
@@ -117,7 +117,7 @@ public class RecipeMessage {
         //        }
         //now make sure client sync happens.
         ctr.slotChanged();
-        List<ItemStack> list = main.getNetwork().getStacks();
+        List<ItemStack> list = main.getStacks();
         PacketRegistry.INSTANCE.sendTo(new StackRefreshClientMessage(list, new ArrayList<>()),
             player.connection.connection, NetworkDirection.PLAY_TO_CLIENT);
       } //end run

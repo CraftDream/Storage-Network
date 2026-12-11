@@ -57,6 +57,11 @@ public class ContainerNetworkExpandedRemote extends ContainerNetwork {
   }
 
   @Override
+  public com.lothrazar.storagenetwork.api.NetworkAccess getNet() {
+    return com.lothrazar.storagenetwork.block.main.GlobalNetwork.get();
+  }
+
+  @Override
   public TileMain getTileMain() {
     if (root == null) {
       DimPos dp = DimPos.getPosStored(remote);

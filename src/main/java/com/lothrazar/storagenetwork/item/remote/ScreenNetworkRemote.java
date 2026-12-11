@@ -15,7 +15,7 @@ import net.minecraftforge.fml.ModList;
 public class ScreenNetworkRemote extends AbstractNetworkScreen<ContainerNetworkRemote> {
 
   private static final int HEIGHT = 256;
-  private static final int WIDTH = 176;
+  private static final int WIDTH = 182;
   private static final ResourceLocation texture = new ResourceLocation(StorageNetworkMod.MODID,
       "textures/gui/inventory.png");
   private final NetworkWidget network;
@@ -43,6 +43,7 @@ public class ScreenNetworkRemote extends AbstractNetworkScreen<ContainerNetworkR
     if (ModList.get().isLoaded("jei")) {
       addRenderableWidget(network.jeiBtn);
     }
+    addRenderableWidget(network.tidyBtn);
   }
 
   @Override
@@ -52,6 +53,7 @@ public class ScreenNetworkRemote extends AbstractNetworkScreen<ContainerNetworkR
     ms.blit(texture, xCenter, yCenter, 0, 0, this.imageWidth, this.imageHeight);
     network.applySearchTextToSlots();
     network.renderItemSlots(ms, mouseX, mouseY, font);
+    network.renderScrollbar(ms, mouseX, mouseY);
   }
 
   @Override

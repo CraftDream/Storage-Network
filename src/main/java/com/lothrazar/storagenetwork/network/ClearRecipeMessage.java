@@ -45,7 +45,7 @@ public class ClearRecipeMessage {
       ContainerNetwork container = (ContainerNetwork) player.containerMenu;
       CraftingContainer craftMatrix = container.getCraftMatrix();
       if (container.isCrafting() && craftMatrix != null) {
-        TileMain root = container.getTileMain();
+        com.lothrazar.storagenetwork.api.NetworkAccess root = container.getNet();
         for (int i = 0; i < 9; i++) {
           if (root == null) {
             break;
@@ -67,7 +67,7 @@ public class ClearRecipeMessage {
           }
         }
         if (doRefresh) {
-          List<ItemStack> list = root.getNetwork().getStacks();
+          List<ItemStack> list = root.getStacks();
           PacketRegistry.INSTANCE.sendTo(new StackRefreshClientMessage(list, new ArrayList<>()),
               player.connection.connection, NetworkDirection.PLAY_TO_CLIENT);
           container.broadcastChanges();

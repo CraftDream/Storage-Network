@@ -33,8 +33,8 @@ public class SlotCraftingNetwork extends ResultSlot {
     super.onTake(playerIn, stack);
     parent.broadcastChanges();
     for (int i = 0; i < parent.getCraftMatrix().getContainerSize(); i++) {
-      if (parent.getCraftMatrix().getItem(i).isEmpty() && getTileMain() != null) {
-        ItemStack req = getTileMain().request(
+      if (parent.getCraftMatrix().getItem(i).isEmpty() && parent.getNet() != null) {
+        ItemStack req = parent.getNet().request(
             !lis.get(i).isEmpty() ? new ItemStackMatcher(lis.get(i), false, false) : null, 1, false);
         if (!req.isEmpty()) {
           parent.getCraftMatrix().setItem(i, req);

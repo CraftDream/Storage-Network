@@ -23,7 +23,7 @@ public class ScreenNetworkExpandedRemote extends AbstractNetworkScreen<Container
     imageHeight = NetworkWidget.player.height() + NetworkWidget.crafting.height()
         + NetworkWidget.row.height() * network.getSize().lines()
         + NetworkWidget.head.height();
-    imageWidth = 256 + 12 * 18;//scrollWidth
+    imageWidth = 256 + 12 * 18 + 6;//scrollWidth incl. 6px scrollbar gutter
   }
 
   @Override
@@ -41,6 +41,7 @@ public class ScreenNetworkExpandedRemote extends AbstractNetworkScreen<Container
     if (ModList.get().isLoaded("jei")) {
       addRenderableWidget(network.jeiBtn);
     }
+    addRenderableWidget(network.tidyBtn);
   }
 
   @Override
@@ -50,6 +51,7 @@ public class ScreenNetworkExpandedRemote extends AbstractNetworkScreen<Container
     network.renderBgExpanded(ms, partialTicks, mouseX, mouseY, xCenter, yCenter);
     network.applySearchTextToSlots();
     network.renderItemSlots(ms, mouseX, mouseY, font);
+    network.renderScrollbar(ms, mouseX, mouseY);
   }
 
   @Override

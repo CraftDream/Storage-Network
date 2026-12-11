@@ -15,7 +15,7 @@ import net.minecraftforge.fml.ModList;
 public class ScreenNetworkTable extends AbstractNetworkScreen<ContainerNetworkCraftingTable> {
 
   private static final int HEIGHT = 256;
-  public static final int WIDTH = 176;
+  public static final int WIDTH = 182;
   private final ResourceLocation texture = new ResourceLocation(StorageNetworkMod.MODID, "textures/gui/request.png");
   private final NetworkWidget network;
   private TileRequest tile;
@@ -43,16 +43,18 @@ public class ScreenNetworkTable extends AbstractNetworkScreen<ContainerNetworkCr
     if (ModList.get().isLoaded("jei")) {
       addRenderableWidget(network.jeiBtn);
     }
+    addRenderableWidget(network.tidyBtn);
   }
 
   @Override
   public void renderBg(GuiGraphics ms, float partialTicks, int mouseX, int mouseY) {
-    int xCenter = (width - imageWidth) / 2;
-    int yCenter = (height - imageHeight) / 2;
+    int xCenter = this.leftPos;
+    int yCenter = this.topPos;
     ms.blit(texture, xCenter, yCenter, 0, 0, imageWidth, imageHeight);
     //good stuff
     network.applySearchTextToSlots();
     network.renderItemSlots(ms, mouseX, mouseY, font);
+    network.renderScrollbar(ms, mouseX, mouseY);
   }
   // all the IGUINETWORK implementations
 

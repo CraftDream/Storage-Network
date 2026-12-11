@@ -27,12 +27,20 @@ public class InsertMessage {
 
   public static void handle(InsertMessage message, Supplier<NetworkEvent.Context> ctx) {
     ctx.get().enqueueWork(() -> {
-      ServerPlayer player = ctx.get().getSender();
-      TileMain root = null;
-      if (player.containerMenu instanceof ContainerNetwork) {
-        root = ((ContainerNetwork) player.containerMenu).getTileMain();
+      // Only left/right click insert. Anything else (e.g. middle click) must leave the carried
+      // stack untouched, otherwise setCarried(EMPTY) below would delete the player's item.
+      if (message.mouseButton != UtilTileEntity.MOUSE_BTN_LEFT && message.mouseButton != UtilTileEntity.MOUSE_BTN_RIGHT) {
+        return;
       }
-      int rest;
+      ServerPlayer player = ctx.get().getSender();
+      com.lothrazar.storagenetwork.api.NetworkAccess root = null;
+      if (player.containerMenu instanceof ContainerNetwork) {
+        root = ((ContainerNetwork) player.containerMenu).getNet();
+      }
+      if (root == null) {
+        return;
+      }
+      int rest = 0;
       ItemStack send = ItemStack.EMPTY;
       ItemStack stack = player.containerMenu.getCarried();
       if (message.mouseButton == UtilTileEntity.MOUSE_BTN_LEFT) {
@@ -54,7 +62,7 @@ public class InsertMessage {
       //
       PacketRegistry.INSTANCE.sendTo(new StackResponseClientMessage(send),
           player.connection.connection, NetworkDirection.PLAY_TO_CLIENT);
-      List<ItemStack> list = root.getNetwork().getStacks();
+      List<ItemStack> list = root.getStacks();
       PacketRegistry.INSTANCE.sendTo(new StackRefreshClientMessage(list, new ArrayList<>()),
           player.connection.connection, NetworkDirection.PLAY_TO_CLIENT);
       player.containerMenu.broadcastChanges();

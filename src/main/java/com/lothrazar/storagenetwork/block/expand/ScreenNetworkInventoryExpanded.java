@@ -23,7 +23,7 @@ public class ScreenNetworkInventoryExpanded extends AbstractNetworkScreen<Contai
     imageHeight = NetworkWidget.player.height() + NetworkWidget.crafting.height()
         + NetworkWidget.row.height() * network.getSize().lines()
         + NetworkWidget.head.height();
-    imageWidth = 256 + 12 * 18;//scrollWidth
+    imageWidth = 256 + 12 * 18 + 6;//scrollWidth incl. 6px scrollbar gutter
   }
 
   @Override
@@ -41,6 +41,7 @@ public class ScreenNetworkInventoryExpanded extends AbstractNetworkScreen<Contai
     if (ModList.get().isLoaded("jei")) {
       addRenderableWidget(network.jeiBtn);
     }
+    addRenderableWidget(network.tidyBtn);
   }
 
   @Override
@@ -52,6 +53,7 @@ public class ScreenNetworkInventoryExpanded extends AbstractNetworkScreen<Contai
     //update network
     network.applySearchTextToSlots();
     network.renderItemSlots(ms, mouseX, mouseY, font);
+    network.renderScrollbar(ms, mouseX, mouseY);
   }
   // all the IGUINETWORK implementations
 

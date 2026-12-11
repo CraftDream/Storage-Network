@@ -24,6 +24,8 @@ public class ContainerNetworkCraftingRemote extends ContainerNetwork {
 
   public ContainerNetworkCraftingRemote(int id, Inventory pInv) {
     super(SsnRegistry.Menus.CRAFTING_REMOTE.get(), id);
+    this.xOffset = 2; // centre the crafting grid / inventory in the 182px wide panel
+    this.craftOffset = 24; // shift the 3x3 grid + result right, freeing room for the recipe book button
     this.player = pInv.player;
     this.remote = pInv.player.getMainHandItem();
     if (this.remote.getItem() != SsnRegistry.Items.CRAFTING_REMOTE.get()) {
@@ -39,7 +41,7 @@ public class ContainerNetworkCraftingRemote extends ContainerNetwork {
     }
     setCraftMatrix(new NetworkCraftingInventory(this, matrixStacks));
     this.playerInv = pInv;
-    SlotCraftingNetwork slotCraftOutput = new SlotCraftingNetwork(this, playerInv.player, getCraftMatrix(), resultInventory, 0, 101, 128);
+    SlotCraftingNetwork slotCraftOutput = new SlotCraftingNetwork(this, playerInv.player, getCraftMatrix(), resultInventory, 0, 101 + xOffset + craftOffset, 128);
     slotCraftOutput.setTileMain(getTileMain());
     addSlot(slotCraftOutput);
     bindGrid();
@@ -51,6 +53,11 @@ public class ContainerNetworkCraftingRemote extends ContainerNetwork {
   @Override
   public boolean stillValid(Player playerIn) {
     return !remote.isEmpty();
+  }
+
+  @Override
+  public com.lothrazar.storagenetwork.api.NetworkAccess getNet() {
+    return com.lothrazar.storagenetwork.block.main.GlobalNetwork.get();
   }
 
   @Override

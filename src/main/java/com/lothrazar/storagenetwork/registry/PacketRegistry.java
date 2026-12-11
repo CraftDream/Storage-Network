@@ -36,5 +36,6 @@ public class PacketRegistry {
     INSTANCE.registerMessage(id++, KeybindCurioMessage.class, KeybindCurioMessage::encode, KeybindCurioMessage::decode, KeybindCurioMessage::handle);
     INSTANCE.registerMessage(id++, KeybindCollectorToggleMessage.class, KeybindCollectorToggleMessage::encode, KeybindCollectorToggleMessage::decode, KeybindCollectorToggleMessage::handle);
     INSTANCE.registerMessage(id++, CableFacadeMessage.class, CableFacadeMessage::encode, CableFacadeMessage::decode, CableFacadeMessage::handle);
+    INSTANCE.registerMessage(id++, TidyMessage.class, TidyMessage::encode, TidyMessage::decode, TidyMessage::handle);
   }
 }

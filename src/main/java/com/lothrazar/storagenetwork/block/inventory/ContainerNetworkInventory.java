@@ -19,6 +19,7 @@ public class ContainerNetworkInventory extends ContainerNetwork {
 
   public ContainerNetworkInventory(MenuType<?> menuType, int windowId, Level world, BlockPos pos, Inventory playerInv, Player player) {
     super(menuType, windowId);
+    this.xOffset = 2; // centre the inventory in the 182px wide panel
     tile = (TileInventory) world.getBlockEntity(pos);
     this.playerInv = playerInv;
     bindPlayerInvo(this.playerInv);

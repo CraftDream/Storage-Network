@@ -54,6 +54,10 @@ public class StorageNetworkMod {
   private static void setup(FMLCommonSetupEvent event) {
     PacketRegistry.init();
     CONFIG = new ConfigRegistry(FMLPaths.CONFIGDIR.get().resolve(MODID + ".toml"));
+    // Required so ForgeChunkManager.forceChunk (used by GlobalNetwork to keep every network loaded)
+    // works; we keep all of our own tickets, so the validation callback does nothing.
+    net.minecraftforge.common.world.ForgeChunkManager.setForcedChunkLoadingCallback(MODID, (level, helper) -> {
+    });
   }
 
   private void setupClient(final FMLClientSetupEvent event) {

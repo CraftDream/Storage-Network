@@ -34,6 +34,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraftforge.fml.ModList;
@@ -52,6 +53,7 @@ public class NetworkWidget {
   public ButtonRequest jeiBtn;
   public ButtonRequest focusBtn;
   public ButtonRequest clearGridBtn;
+  public com.lothrazar.storagenetwork.gui.components.ButtonTidy tidyBtn;
   private List<ItemSlotNetwork> slots;
   private final IGuiNetwork gui;
   private long lastClick;
@@ -61,7 +63,7 @@ public class NetworkWidget {
   private int lines = 4;
   private int columns = 9;
   public int scrollHeight = 152;
-  public int scrollWidth = 176;//defaults to WIDTH
+  public int scrollWidth = 182;//panel width incl. the 6px scrollbar gutter
   //
   public int xNetwork = 8;
   public int yNetwork = 10;
@@ -101,7 +103,7 @@ public class NetworkWidget {
       case EXPANDED:
         buffer = -10;
         this.xNetwork = 10; // head.height();
-        this.scrollWidth = W + 12 * 18; //imageWidth
+        this.scrollWidth = W + 12 * 18 + 6; //imageWidth incl. the 6px scrollbar gutter
       break;
     }
     scrollHeight = (SsnConsts.SQ + 1) * this.getLines() + buffer;
@@ -159,7 +161,13 @@ public class NetworkWidget {
         gui.syncDataToServer();
       }, DEFAULT_NARRATION);
       jeiBtn.setHeight(16);
+      x += 16;
     }
+    // Tidy button: fourth in the row, immediately right of the direction/sort/(jei) buttons.
+    tidyBtn = new com.lothrazar.storagenetwork.gui.components.ButtonTidy(x, y,
+        (p) -> PacketRegistry.INSTANCE.sendToServer(new com.lothrazar.storagenetwork.network.TidyMessage()),
+        DEFAULT_NARRATION);
+    x += 16;
     x = searchBar.getX() + searchBar.getWidth() + 2;
     y = searchBar.getY() - 2;
     focusBtn = new ButtonRequest(
@@ -199,6 +207,29 @@ public class NetworkWidget {
 
   public NetworkScreenSize getSize() {
     return size;
+  }
+
+  /**
+   * Shift every interactive widget horizontally by dx. Used when the vanilla recipe book opens /
+   * closes: the whole GUI moves left or right, and these fixed-position widgets have to follow.
+   */
+  public void shiftWidgets(int dx) {
+    if (dx == 0) {
+      return;
+    }
+    moveX(searchBar, dx);
+    moveX(directionBtn, dx);
+    moveX(sortBtn, dx);
+    moveX(jeiBtn, dx);
+    moveX(focusBtn, dx);
+    moveX(clearGridBtn, dx);
+    moveX(tidyBtn, dx);
+  }
+
+  private static void moveX(net.minecraft.client.gui.components.AbstractWidget widget, int dx) {
+    if (widget != null) {
+      widget.setX(widget.getX() + dx);
+    }
   }
 
   /**
@@ -307,6 +338,7 @@ public class NetworkWidget {
   }
 
   public void applyScrollPaging(List<ItemStack> stacksToDisplay) {
+    totalRows = (stacksToDisplay.size() + getColumns() - 1) / getColumns();
     maxPage = stacksToDisplay.size() / (getColumns());
     if (stacksToDisplay.size() % (getColumns()) != 0) {
       maxPage++;
@@ -332,6 +364,132 @@ public class NetworkWidget {
     if (mouseButton < 0 && page < maxPage) {
       page++;
     }
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Vertical scrollbar, rendered with the exact same maths and colours as vanilla
+  // AbstractSelectionList (creative inventory / recipe book), so it matches the vanilla style:
+  // black 6px groove, grey thumb with a light face inset by one pixel, thumb length
+  // clamp(viewH^2 / contentH, 32, viewH - 8) and no hover recolour.
+  // ---------------------------------------------------------------------------------------
+  private static final int SCROLLBAR_W = 6;
+  private static final int SCROLLBAR_MIN_THUMB = 32;
+  private boolean draggingScrollbar = false;
+  private int totalRows = 0;
+
+  private boolean canScroll() {
+    return maxPage > 1 && totalRows > getLines();
+  }
+
+  private int scrollbarX() {
+    // sits in the 6px gutter added to the right of the item area, with the frame border intact
+    if (size == NetworkScreenSize.EXPANDED) {
+      // expanded art is a 256px left half plus a right half; its gutter is at local x = 206
+      return gui.getGuiLeft() + W + 206;
+    }
+    return gui.getGuiLeft() + xNetwork + getColumns() * SsnConsts.SQ - 1;
+  }
+
+  private int scrollbarY() {
+    // top of the item container's inner area: the flat panels have 3px of padding above the
+    // first slot row (row 0 sits at yNetwork=10, the inner area starts at 7); expanded has none
+    if (size == NetworkScreenSize.EXPANDED) {
+      return gui.getGuiTop() + yNetwork;
+    }
+    return gui.getGuiTop() + 7;
+  }
+
+  private int scrollbarH() {
+    // height of the item container's inner area (matches the panel art, not just the slot rows)
+    switch (size) {
+      case NORMAL:
+        return 84; // rows 10..82 plus the 3px/9px inner padding of request.png
+      case LARGE:
+        return 148; // 8 rows plus 3px/1px inner padding of inventory.png
+      default:
+        return getLines() * SsnConsts.SQ; // EXPANDED: 21 rows, no extra padding
+    }
+  }
+
+  private int contentHeight() {
+    // add the same padding the viewport has, so maxScroll stays (maxPage-1)*SQ and the thumb
+    // reaches both ends exactly
+    return Math.max(getLines(), totalRows) * SsnConsts.SQ + (scrollbarH() - getLines() * SsnConsts.SQ);
+  }
+
+  private int thumbHeight() {
+    int viewH = scrollbarH();
+    int t = (int) ((float) (viewH * viewH) / (float) contentHeight());
+    return Mth.clamp(t, SCROLLBAR_MIN_THUMB, viewH - 8);
+  }
+
+  private int thumbY() {
+    int viewH = scrollbarH();
+    int thumb = thumbHeight();
+    int maxScroll = contentHeight() - viewH;
+    if (maxScroll <= 0) {
+      return scrollbarY();
+    }
+    int scrollAmount = (page - 1) * SsnConsts.SQ;
+    int ty = scrollAmount * (viewH - thumb) / maxScroll + scrollbarY();
+    return Math.max(ty, scrollbarY());
+  }
+
+  public void renderScrollbar(GuiGraphics ms, int mouseX, int mouseY) {
+    if (!canScroll()) {
+      return;
+    }
+    int x = scrollbarX();
+    int y = scrollbarY();
+    int viewH = scrollbarH();
+    int thumb = thumbHeight();
+    int ty = thumbY();
+    // the three fills AbstractSelectionList::render uses: groove, thumb, light face
+    ms.fill(x, y, x + SCROLLBAR_W, y + viewH, 0xFF000000);
+    ms.fill(x, ty, x + SCROLLBAR_W, ty + thumb, 0xFF808080);
+    ms.fill(x, ty, x + SCROLLBAR_W - 1, ty + thumb - 1, 0xFFC0C0C0);
+  }
+
+  public boolean mouseClickedScrollbar(double mouseX, double mouseY, int button) {
+    if (button != UtilTileEntity.MOUSE_BTN_LEFT || !canScroll()) {
+      return false;
+    }
+    int x = scrollbarX();
+    int y = scrollbarY();
+    int viewH = scrollbarH();
+    if (mouseX < x - 1 || mouseX >= x + SCROLLBAR_W + 1 || mouseY < y || mouseY >= y + viewH) {
+      return false;
+    }
+    draggingScrollbar = true;
+    setPageFromMouse(mouseY);
+    return true;
+  }
+
+  public boolean mouseDragged(double mouseX, double mouseY, int button) {
+    if (!draggingScrollbar) {
+      return false;
+    }
+    setPageFromMouse(mouseY);
+    return true;
+  }
+
+  public void mouseReleased() {
+    draggingScrollbar = false;
+  }
+
+  private void setPageFromMouse(double mouseY) {
+    int viewH = scrollbarH();
+    int thumb = thumbHeight();
+    int maxScroll = contentHeight() - viewH;
+    int travel = viewH - thumb;
+    if (maxScroll <= 0 || travel <= 0) {
+      page = 1;
+      return;
+    }
+    // invert vanilla's thumbY -> scrollAmount mapping
+    double scrollAmount = (mouseY - scrollbarY() - thumb / 2.0) * maxScroll / travel;
+    int p = 1 + (int) Math.round(scrollAmount / SsnConsts.SQ);
+    page = Mth.clamp(p, 1, maxPage);
   }
 
   public void rebuildItemSlots(List<ItemStack> stacksToDisplay) {
@@ -506,8 +664,10 @@ public class NetworkWidget {
           Screen.hasAltDown() || Screen.hasControlDown()));
       this.lastClick = System.currentTimeMillis();
     }
-    else if (!stackCarriedByMouse.isEmpty() && inField((int) mouseX, (int) mouseY)) {
-      // Insert the item held by the mouse into the network
+    else if ((mouseButton == UtilTileEntity.MOUSE_BTN_LEFT || mouseButton == UtilTileEntity.MOUSE_BTN_RIGHT)
+        && !stackCarriedByMouse.isEmpty() && inField((int) mouseX, (int) mouseY)) {
+      // Insert the item held by the mouse into the network (left = whole stack, right = one).
+      // Middle / other buttons must NOT insert (they used to wipe the carried stack).
       PacketRegistry.INSTANCE.sendToServer(new InsertMessage(0, mouseButton));
       this.lastClick = System.currentTimeMillis();
     }

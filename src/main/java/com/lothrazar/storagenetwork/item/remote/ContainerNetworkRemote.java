@@ -19,6 +19,7 @@ public class ContainerNetworkRemote extends ContainerNetwork {
 
   public ContainerNetworkRemote(int id, Inventory pInv) {
     super(SsnRegistry.Menus.INVENTORY_REMOTE.get(), id);
+    this.xOffset = 2; // centre the inventory in the 182px wide panel
     this.player = pInv.player;
     Triple<String, Integer, ItemStack> result = UtilInventory.getCurioRemote(pInv.player, SsnRegistry.Items.INVENTORY_REMOTE.get());
     this.remote = result.getRight();
@@ -47,6 +48,11 @@ public class ContainerNetworkRemote extends ContainerNetwork {
 
   public ItemStack getRemote() {
     return remote;
+  }
+
+  @Override
+  public com.lothrazar.storagenetwork.api.NetworkAccess getNet() {
+    return com.lothrazar.storagenetwork.block.main.GlobalNetwork.get();
   }
 
   @Override

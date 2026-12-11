@@ -18,12 +18,14 @@ public class ContainerNetworkCraftingTable extends ContainerNetwork {
 
   public ContainerNetworkCraftingTable(int windowId, Level world, BlockPos pos, Inventory playerInv, Player player) {
     super(SsnRegistry.Menus.REQUEST.get(), windowId);
+    this.xOffset = 2; // centre the crafting grid / inventory in the 182px wide panel
+    this.craftOffset = 24; // shift the 3x3 grid + result right, freeing room for the recipe book button
     tileRequest = (TileRequest) world.getBlockEntity(pos);
     setCraftMatrix(new NetworkCraftingInventory(this));
     access = ContainerLevelAccess.create(world, pos);
     this.playerInv = playerInv;
     SlotCraftingNetwork slotCraftOutput = new SlotCraftingNetwork(this, playerInv.player, getCraftMatrix(), resultInventory, 0,
-        101, yPlayer - 46);
+        101 + xOffset + craftOffset, yPlayer - 46);
     slotCraftOutput.setTileMain(getTileMain());
     addSlot(slotCraftOutput);
     bindGrid();

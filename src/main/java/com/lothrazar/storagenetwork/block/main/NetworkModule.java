@@ -57,6 +57,22 @@ public class NetworkModule {
   // getStacks/getAmount/insert/request call (a click used to do that 3+ times).
   private Set<IConnectableLink> cachedStorage = null;
   private List<IConnectableLink> cachedSortedStorage = null;
+  // insert fast-path: remember which storage last took a new stack of an item, so repeated inserts
+  // (auto-import every tick) top that stack up in O(1) instead of scanning all storages twice.
+  private final java.util.Map<String, DimPos> topUpCache = new java.util.HashMap<>();
+  // per-network getStacks cache (short TTL + invalidated on any change through this module)
+  private List<ItemStack> stacksCacheFiltered = null;
+  private long stacksCacheFilteredAt = 0L;
+  private List<ItemStack> stacksCacheUnfiltered = null;
+  private long stacksCacheUnfilteredAt = 0L;
+  private List<ItemStack> stacksCacheSorted = null;
+  private long stacksCacheSortedAt = 0L;
+  private static final long NET_STACKS_TTL_MS = 100L;
+  // per-tick capability queries used to re-resolve every connectable's block entity + capabilities
+  // each tick. Cache them and rebuild only on network refresh (~once a second / on topology change).
+  private Set<IConnectable> cachedConnectableSet = null;
+  private final java.util.Map<DimPos, com.lothrazar.storagenetwork.api.IConnectableItemProcessing> procCapCache = new java.util.HashMap<>();
+  private final java.util.Map<DimPos, com.lothrazar.storagenetwork.api.IConnectableItemAutoIO> ioCapCache = new java.util.HashMap<>();
 
   /**
    * gets list of validated connected nodes, ignoring content or subtype
@@ -65,8 +81,12 @@ public class NetworkModule {
    * 
    * @return
    */
-  public Set<IConnectable> getConnectables() {
-    Set<DimPos> positions = new HashSet<>(connectables);
+  /** Raw connectable positions (for chunk force-loading). */
+  public Set<DimPos> getConnectablePositions() {
+    return new HashSet<>(connectables);
+  }
+
+  public Set<IConnectable> getConnectables() {    Set<DimPos> positions = new HashSet<>(connectables);
     Set<IConnectable> result = new HashSet<>();
     for (DimPos pos : positions) {
       if (!pos.isLoaded()) {
@@ -98,14 +118,47 @@ public class NetworkModule {
    * @return
    */
   public List<ItemStack> getStacks(boolean isFiltered) {
+    long now = System.currentTimeMillis();
+    List<ItemStack> cached = isFiltered ? stacksCacheFiltered : stacksCacheUnfiltered;
+    long at = isFiltered ? stacksCacheFilteredAt : stacksCacheUnfilteredAt;
+    if (cached != null && (now - at) < NET_STACKS_TTL_MS) {
+      return copyStacks(cached);
+    }
     selfValidate();
+    List<ItemStack> result = Lists.newArrayList();
     try {
-      return collectStacks(getConnectableStorage(), isFiltered);
+      result = collectStacks(getConnectableStorage(), isFiltered);
     }
     catch (Exception e) {
       StorageNetworkMod.LOGGER.info("3rd party storage mod has an error", e);
     }
-    return Lists.newArrayList();
+    if (isFiltered) {
+      stacksCacheFiltered = copyStacks(result);
+      stacksCacheFilteredAt = now;
+    }
+    else {
+      stacksCacheUnfiltered = copyStacks(result);
+      stacksCacheUnfilteredAt = now;
+    }
+    return result;
+  }
+
+  private static List<ItemStack> copyStacks(List<ItemStack> in) {
+    List<ItemStack> out = Lists.newArrayList();
+    for (ItemStack s : in) {
+      out.add(s.copy());
+    }
+    return out;
+  }
+
+  private void invalidateStacksCache() {
+    stacksCacheFiltered = null;
+    stacksCacheUnfiltered = null;
+    stacksCacheSorted = null;
+  }
+
+  private static String itemKey(ItemStack s) {
+    return UtilInventory.getStackKey(s) + "|" + (s.getTag() == null ? "" : s.getTag().toString());
   }
 
   /**
@@ -154,15 +207,22 @@ public class NetworkModule {
    * @return
    */
   public List<ItemStack> getSortedStacks() {
+    long now = System.currentTimeMillis();
+    if (stacksCacheSorted != null && (now - stacksCacheSortedAt) < NET_STACKS_TTL_MS) {
+      return copyStacks(stacksCacheSorted);
+    }
     selfValidate();
     boolean isFiltered = true;
+    List<ItemStack> result = Lists.newArrayList();
     try {
-      return collectStacks(getSortedConnectableStorage(), isFiltered);
+      result = collectStacks(getSortedConnectableStorage(), isFiltered);
     }
     catch (Exception e) {
       StorageNetworkMod.LOGGER.info("3rd party storage mod has an error", e);
     }
-    return Lists.newArrayList();
+    stacksCacheSorted = copyStacks(result);
+    stacksCacheSortedAt = now;
+    return result;
   }
 
   /**
@@ -204,6 +264,9 @@ public class NetworkModule {
       this.connectables = this.getConnectables(masterPos);
       this.shouldRefresh = false;
       invalidateStorageCache();
+      this.topUpCache.clear();
+      invalidateStacksCache();
+      rebuildConnectableCaches();
       masterPos.getWorld().getChunk(masterPos.getBlockPos()).setUnsaved(true);
     }
     catch (Throwable e) {
@@ -216,6 +279,57 @@ public class NetworkModule {
    */
   public boolean shouldRefresh() {
     return this.shouldRefresh;
+  }
+
+  /** Resolve each connectable's block entity + capabilities ONCE per refresh instead of per tick. */
+  private void rebuildConnectableCaches() {
+    Set<IConnectable> set = new HashSet<>();
+    procCapCache.clear();
+    ioCapCache.clear();
+    for (DimPos pos : connectables) {
+      if (pos == null || !pos.isLoaded()) {
+        continue;
+      }
+      try {
+        BlockEntity be = pos.getTileEntity(BlockEntity.class);
+        if (be == null) {
+          continue;
+        }
+        IConnectable cap = be.getCapability(StorageNetworkCapabilities.CONNECTABLE_CAPABILITY, null).orElse(null);
+        if (cap == null) {
+          continue;
+        }
+        set.add(cap);
+        com.lothrazar.storagenetwork.api.IConnectableItemProcessing proc = pos.getCapability(StorageNetworkCapabilities.PROCESSING_CAPABILITY, null);
+        if (proc != null) {
+          procCapCache.put(pos, proc);
+        }
+        com.lothrazar.storagenetwork.api.IConnectableItemAutoIO io = pos.getCapability(StorageNetworkCapabilities.CONNECTABLE_AUTO_IO, null);
+        if (io != null) {
+          ioCapCache.put(pos, io);
+        }
+      }
+      catch (Exception e) {
+        StorageNetworkMod.LOGGER.info("cap cache error " + pos, e);
+      }
+    }
+    cachedConnectableSet = set;
+  }
+
+  /** Cached connectable set (built on refresh) for the per-tick IO loop. */
+  public Set<IConnectable> getCachedConnectables() {
+    if (cachedConnectableSet == null) {
+      rebuildConnectableCaches();
+    }
+    return cachedConnectableSet;
+  }
+
+  public com.lothrazar.storagenetwork.api.IConnectableItemProcessing getProcessingCap(DimPos pos) {
+    return procCapCache.get(pos);
+  }
+
+  public com.lothrazar.storagenetwork.api.IConnectableItemAutoIO getAutoIoCap(DimPos pos) {
+    return ioCapCache.get(pos);
   }
 
   /**
@@ -265,54 +379,183 @@ public class NetworkModule {
     if (stack.isEmpty()) {
       return 0;
     }
-    // 1. Try to insert into a recent slot for the same item.
-    //    We do this to avoid having to search for the appropriate inventory repeatedly.
-    String key = UtilInventory.getStackKey(stack);
-    if (ch.hasCachedSlot(stack)) {
-      DimPos cachedStoragePos = ch.getCachedSlot(stack);
-      IConnectableLink storage = cachedStoragePos.getCapability(StorageNetworkCapabilities.CONNECTABLE_ITEM_STORAGE_CAPABILITY, null);
-      if (storage == null) {
-        // The block at the cached position is not even an IConnectableLink anymore
-        ch.remove(key);
-      }
-      else {
-        // But if it is, we test whether it can still import that particular stack and do so if it does.
-        boolean canStillImport = storage.getSupportedTransferDirection().match(EnumStorageDirection.IN);
-        if (canStillImport &&
-            storage.insertStack(stack, true).getCount() < stack.getCount()) {
-          stack = storage.insertStack(stack, simulate);
-          StorageNetworkMod.log("cache success used on a insertStack " + key);
+    String key = itemKey(stack);
+    List<IConnectableLink> storages = getSortedConnectableStorage();
+    // Fast path (real inserts only): top up the storage that last took a new stack of this item.
+    if (!simulate) {
+      DimPos cached = this.topUpCache.get(key);
+      if (cached != null) {
+        IConnectableLink cs = cached.getCapability(StorageNetworkCapabilities.CONNECTABLE_ITEM_STORAGE_CAPABILITY, null);
+        if (cs == null || !cs.getSupportedTransferDirection().match(EnumStorageDirection.IN)) {
+          this.topUpCache.remove(key);
         }
         else {
-          ch.remove(key);
+          int before = stack.getCount();
+          stack = cs.insertIntoExistingStacks(stack, false);
+          if (stack.getCount() == before) {
+            this.topUpCache.remove(key); // that stack is full now; forget it
+          }
+          if (stack.isEmpty()) {
+            invalidateStacksCache();
+            return 0;
+          }
         }
       }
     }
-    // 2. If everything got transferred into the cached storage, end here
-    if (stack.isEmpty()) {
-      return 0;
-    }
-    // 3. Otherwise try to find a new inventory that can take the remainder of the itemstack
-    List<IConnectableLink> storages = getSortedConnectableStorage();
+    // Pass 1: top up existing partial stacks of the same item across the WHOLE network first, so
+    // identical items consolidate into stacks that already exist instead of opening a fresh slot in
+    // whichever chest happens to come first (that used to scatter them one-per-slot).
     for (IConnectableLink storage : storages) {
       try {
-        // Ignore storages that can not import
         if (!storage.getSupportedTransferDirection().match(EnumStorageDirection.IN)) {
           continue;
         }
-        // The given import-capable storage can not import this particular stack
-        if (storage.insertStack(stack, true).getCount() >= stack.getCount()) {
-          continue;
+        stack = storage.insertIntoExistingStacks(stack, simulate);
+        if (stack.isEmpty()) {
+          if (!simulate) {
+            invalidateStacksCache();
+          }
+          return 0;
         }
-        // If it can we need to know, i.e. store the remainder
-        stack = storage.insertStack(stack, simulate);
-        ch.put(key, storage.getPos());
       }
       catch (Exception e) {
         StorageNetworkMod.LOGGER.error("insertStack container issue", e);
       }
     }
+    // Pass 2: only then open new (empty) slots for whatever is left.
+    for (IConnectableLink storage : storages) {
+      try {
+        if (!storage.getSupportedTransferDirection().match(EnumStorageDirection.IN)) {
+          continue;
+        }
+        int before = stack.getCount();
+        stack = storage.insertIntoEmptySlots(stack, simulate);
+        if (!simulate && stack.getCount() < before) {
+          this.topUpCache.put(key, storage.getPos()); // remember a storage that has room for this item
+        }
+        if (stack.isEmpty()) {
+          if (!simulate) {
+            invalidateStacksCache();
+          }
+          return 0;
+        }
+      }
+      catch (Exception e) {
+        StorageNetworkMod.LOGGER.error("insertStack container issue", e);
+      }
+    }
+    if (!simulate) {
+      invalidateStacksCache();
+    }
     return stack.getCount();
+  }
+
+  /**
+   * One-click tidy: consolidate identical items that are scattered as partial stacks across many
+   * chests. For every item type it packs the stacks full from the earliest slot, moving the excess
+   * into the under-filled slots and freeing the trailing slots. Never duplicates or loses items: it
+   * only shuffles what is already stored.
+   */
+  public void tidyNetwork() {
+    invalidateStacksCache();
+    java.util.LinkedHashMap<String, java.util.List<Object[]>> groups = new java.util.LinkedHashMap<>();
+    for (IConnectableLink storage : getSortedConnectableStorage()) {
+      int slots;
+      try {
+        slots = storage.getSlotCount();
+      }
+      catch (Exception e) {
+        continue;
+      }
+      for (int slot = 0; slot < slots; slot++) {
+        ItemStack stack;
+        try {
+          stack = storage.getSlotStack(slot);
+        }
+        catch (Exception e) {
+          continue;
+        }
+        if (stack == null || stack.isEmpty()) {
+          continue;
+        }
+        String key = UtilInventory.getStackKey(stack) + "|" + (stack.getTag() == null ? "" : stack.getTag().toString());
+        groups.computeIfAbsent(key, k -> new java.util.ArrayList<>()).add(new Object[] { storage, slot });
+      }
+    }
+    for (java.util.List<Object[]> locs : groups.values()) {
+      if (locs.size() < 2) {
+        continue;
+      }
+      try {
+        consolidateGroup(locs);
+      }
+      catch (Exception e) {
+        StorageNetworkMod.LOGGER.error("tidy group error", e);
+      }
+    }
+  }
+
+  private void consolidateGroup(java.util.List<Object[]> locs) {
+    IConnectableLink firstStorage = (IConnectableLink) locs.get(0)[0];
+    int firstSlot = (int) locs.get(0)[1];
+    ItemStack sample = firstStorage.getSlotStack(firstSlot);
+    if (sample.isEmpty()) {
+      return;
+    }
+    int max = sample.getMaxStackSize();
+    if (max <= 1) {
+      return; // unstackable (tools etc.) — nothing to consolidate
+    }
+    long total = 0;
+    for (Object[] loc : locs) {
+      total += ((IConnectableLink) loc[0]).getSlotStack((int) loc[1]).getCount();
+    }
+    int[] desired = new int[locs.size()];
+    long rem = total;
+    for (int i = 0; i < locs.size(); i++) {
+      desired[i] = (int) Math.min(max, rem);
+      rem -= desired[i];
+    }
+    // Pass A: pull the excess out of over-full slots into a shared pool
+    java.util.List<ItemStack> pool = new java.util.ArrayList<>();
+    for (int i = 0; i < locs.size(); i++) {
+      IConnectableLink st = (IConnectableLink) locs.get(i)[0];
+      int sl = (int) locs.get(i)[1];
+      int cur = st.getSlotStack(sl).getCount();
+      if (cur > desired[i]) {
+        ItemStack ex = st.extractFromSlot(sl, cur - desired[i], false);
+        if (!ex.isEmpty()) {
+          pool.add(ex);
+        }
+      }
+    }
+    // Pass B: fill the under-full slots from the pool
+    for (int i = 0; i < locs.size(); i++) {
+      if (pool.isEmpty()) {
+        break;
+      }
+      IConnectableLink st = (IConnectableLink) locs.get(i)[0];
+      int sl = (int) locs.get(i)[1];
+      int need = desired[i] - st.getSlotStack(sl).getCount();
+      while (need > 0 && !pool.isEmpty()) {
+        ItemStack p = pool.get(0);
+        int give = Math.min(need, p.getCount());
+        ItemStack rest = st.insertIntoSlot(sl, p.copyWithCount(give), false);
+        int inserted = give - rest.getCount();
+        if (inserted <= 0) {
+          break; // this slot won't take more
+        }
+        p.shrink(inserted);
+        need -= inserted;
+        if (p.isEmpty()) {
+          pool.remove(0);
+        }
+      }
+    }
+    // Safety: if anything could not be placed, put it back into the (now freed) network slots
+    for (ItemStack p : pool) {
+      insertStack(p, false);
+    }
   }
 
   /**
@@ -345,6 +588,9 @@ public class NetworkModule {
         break;
       }
     }
+    if (!simulate) {
+      invalidateStacksCache();
+    }
     if (alreadyTransferred <= 0) {
       return ItemStack.EMPTY;
     }
@@ -355,6 +601,7 @@ public class NetworkModule {
     if (batch == null) {
       return;
     }
+    invalidateStacksCache();
     Batch<StackProvider> availableItems = new Batch<StackProvider>();
     for (IConnectableLink storage : getSortedConnectableStorage()) {
       storage.addToStackProviderBatch(availableItems);
