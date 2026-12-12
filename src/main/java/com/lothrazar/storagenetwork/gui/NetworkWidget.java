@@ -178,12 +178,16 @@ public class NetworkWidget {
     focusBtn.setHeight(11);
     focusBtn.setWidth(6);
     if (this.getSize() != NetworkScreenSize.LARGE) {
-      x = searchBar.getX() - 19;
-      y = searchBar.getY() + 13;
       if (this.getSize() == NetworkScreenSize.EXPANDED) {
         //omg this is a bit of a mess i should refactor this
         x = searchBar.getX() - 99;
         y = searchBar.getY() - 2;
+      }
+      else {
+        // NORMAL crafting: the 3x3 grid now sits at x34..88 (craftOffset), so the old spot (x62) would
+        // overlap the grid slots. Put it in the empty area to the right of the output slot instead.
+        x = gui.getGuiLeft() + 150;
+        y = gui.getGuiTop() + 128;
       }
       clearGridBtn = new ButtonRequest(
           x, y, "", (p) -> {

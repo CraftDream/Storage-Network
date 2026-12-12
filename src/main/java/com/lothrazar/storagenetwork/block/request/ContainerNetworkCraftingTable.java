@@ -11,7 +11,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ContainerLevelAccess;
 import net.minecraft.world.level.Level;
 
-public class ContainerNetworkCraftingTable extends ContainerNetwork {
+public class ContainerNetworkCraftingTable extends com.lothrazar.storagenetwork.gui.ContainerNetwork {
 
   private final TileRequest tileRequest;
   private final ContainerLevelAccess access;

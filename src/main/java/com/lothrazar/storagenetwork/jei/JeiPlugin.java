@@ -10,6 +10,12 @@ import com.lothrazar.storagenetwork.item.remote.ContainerNetworkCraftingRemote;
 import com.lothrazar.storagenetwork.item.remote.ContainerNetworkExpandedRemote;
 import com.lothrazar.storagenetwork.registry.SsnRegistry;
 import mezz.jei.api.IModPlugin;
+import mezz.jei.api.gui.handlers.IGuiProperties;
+import mezz.jei.api.gui.handlers.IScreenHandler;
+import mezz.jei.api.registration.IGuiHandlerRegistration;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import com.lothrazar.storagenetwork.block.AbstractNetworkScreen;
 import mezz.jei.api.constants.RecipeTypes;
 import mezz.jei.api.registration.IRecipeTransferRegistration;
 import mezz.jei.api.runtime.IJeiRuntime;
@@ -86,6 +92,74 @@ public class JeiPlugin implements IModPlugin {
         return Optional.of(SsnRegistry.Menus.CRAFTING_REMOTE.get());
       }
     }, RecipeTypes.CRAFTING);
+  }
+
+  /**
+   * Give JEI the GUI geometry of every storage-network screen directly. Without this, JEI treats a
+   * screen whose menu is a RecipeBookMenu as a vanilla recipe-book screen and tries to read its
+   * RecipeBookComponent (which our custom screens don't expose) → NullPointerException in
+   * ScreenHelper.getBookArea. Providing IGuiProperties makes JEI use our geometry and skip that path.
+   */
+  @Override
+  @SuppressWarnings({"unchecked", "rawtypes"})
+  public void registerGuiHandlers(IGuiHandlerRegistration registration) {
+    registration.addGuiScreenHandler((Class) AbstractNetworkScreen.class, (IScreenHandler) new NetworkScreenProperties());
+  }
+
+  private static final class NetworkScreenProperties implements IScreenHandler<Screen> {
+
+    @Override
+    public IGuiProperties apply(Screen screen) {
+      final Class<? extends Screen> cls = screen.getClass();
+      int left = 0;
+      int top = 0;
+      int xs = screen.width;
+      int ys = screen.height;
+      if (screen instanceof AbstractContainerScreen<?> c) {
+        left = c.getGuiLeft();
+        top = c.getGuiTop();
+        xs = c.getXSize();
+        ys = c.getYSize();
+      }
+      final int gl = left, gt = top, gx = xs, gy = ys, sw = screen.width, sh = screen.height;
+      return new IGuiProperties() {
+
+        @Override
+        public Class<? extends Screen> getScreenClass() {
+          return cls;
+        }
+
+        @Override
+        public int getGuiLeft() {
+          return gl;
+        }
+
+        @Override
+        public int getGuiTop() {
+          return gt;
+        }
+
+        @Override
+        public int getGuiXSize() {
+          return gx;
+        }
+
+        @Override
+        public int getGuiYSize() {
+          return gy;
+        }
+
+        @Override
+        public int getScreenWidth() {
+          return sw;
+        }
+
+        @Override
+        public int getScreenHeight() {
+          return sh;
+        }
+      };
+    }
   }
 
   static {

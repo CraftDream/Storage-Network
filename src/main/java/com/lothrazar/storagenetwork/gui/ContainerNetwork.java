@@ -70,6 +70,13 @@ public abstract class ContainerNetwork extends RecipeBookMenu<CraftingContainer>
   /** extra nudge applied only to the crafting 3x3 grid + result slot (frees room on the left
    *  for the recipe book button). */
   protected int craftOffset = 0;
+  /** client-side copy of the synced network stack list, used so the recipe book can count network
+   *  items when deciding whether a recipe is craftable. */
+  protected java.util.List<ItemStack> clientNetworkStacks = java.util.Collections.emptyList();
+
+  public void setClientNetworkStacks(java.util.List<ItemStack> stacks) {
+    this.clientNetworkStacks = (stacks == null) ? java.util.Collections.emptyList() : stacks;
+  }
 
   protected ContainerNetwork(MenuType<?> type, int id) {
     super(type, id);
@@ -89,14 +96,31 @@ public abstract class ContainerNetwork extends RecipeBookMenu<CraftingContainer>
   // ---- vanilla recipe book (RecipeBookMenu) support -------------------------------------------------
   // The slot order already matches vanilla CraftingMenu (result slot = 0, 3x3 grid = 1..9), which is
   // exactly what ServerPlaceRecipe / RecipeBookComponent expect.
-  @Override
   public void fillCraftSlotsStackedContents(StackedContents contents) {
     if (getCraftMatrix() != null) {
       getCraftMatrix().fillStackedContents(contents);
     }
+    // Also count the storage network's items, so the recipe book marks recipes that are craftable
+    // from the network (not just the player inventory) as craftable.
+    java.util.List<ItemStack> netStacks = null;
+    if (this.player != null && this.player.level().isClientSide) {
+      netStacks = this.clientNetworkStacks;
+    }
+    else {
+      NetworkAccess net = getNet();
+      if (net != null) {
+        netStacks = net.getStacks();
+      }
+    }
+    if (netStacks != null) {
+      for (ItemStack s : netStacks) {
+        if (s != null && !s.isEmpty()) {
+          contents.accountStack(s, s.getCount());
+        }
+      }
+    }
   }
 
-  @Override
   public void clearCraftingContent() {
     if (getCraftMatrix() != null) {
       getCraftMatrix().clearContent();
@@ -104,37 +128,30 @@ public abstract class ContainerNetwork extends RecipeBookMenu<CraftingContainer>
     }
   }
 
-  @Override
   public boolean recipeMatches(Recipe<? super CraftingContainer> recipe) {
     return getCraftMatrix() != null && player != null && recipe.matches(getCraftMatrix(), player.level());
   }
 
-  @Override
   public int getResultSlotIndex() {
     return 0;
   }
 
-  @Override
   public int getGridWidth() {
     return 3;
   }
 
-  @Override
   public int getGridHeight() {
     return 3;
   }
 
-  @Override
   public int getSize() {
     return 9;
   }
 
-  @Override
   public RecipeBookType getRecipeBookType() {
     return RecipeBookType.CRAFTING;
   }
 
-  @Override
   public boolean shouldMoveToInventory(int slotIndex) {
     return slotIndex != getResultSlotIndex();
   }
@@ -145,10 +162,8 @@ public abstract class ContainerNetwork extends RecipeBookMenu<CraftingContainer>
    * StackedContents.canCraft when the inventory lacks the items), so we drive the layout ourselves
    * with the vanilla PlaceRecipe algorithm but our own item source.
    */
-  @Override
   public void handlePlacement(boolean placeAll, Recipe<?> recipe, ServerPlayer player) {
     if (!this.isCrafting() || getCraftMatrix() == null || !(recipe instanceof CraftingRecipe)) {
-      super.handlePlacement(placeAll, recipe, player);
       return;
     }
     // return whatever is currently in the grid back to where it came from, resetting the source map

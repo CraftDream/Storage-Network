@@ -37,6 +37,9 @@ public abstract class AbstractNetworkScreen<T extends AbstractContainerMenu> ext
    * are handled separately.
    */
   private boolean supportsRecipeBook() {
+    // Only the classic-sized crafting terminals get the vanilla recipe book. (JEI compatibility is
+    // handled by the JEI screen-properties handler in JeiPlugin, so a RecipeBookMenu screen no longer
+    // makes JEI crash trying to read a recipe book component it can't find.)
     return this.menu instanceof ContainerNetwork cn
         && cn.isCrafting()
         && getNetwork().getSize() != NetworkScreenSize.EXPANDED;

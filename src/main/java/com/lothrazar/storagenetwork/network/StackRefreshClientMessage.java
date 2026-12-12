@@ -43,6 +43,10 @@ public class StackRefreshClientMessage {
         IGuiNetwork gui = (IGuiNetwork) mc.screen;
         gui.setStacks(message.stacks);
       }
+      // Feed the same list to the open container so the recipe book can count network items as craftable.
+      if (mc.player != null && mc.player.containerMenu instanceof com.lothrazar.storagenetwork.gui.ContainerNetwork cn) {
+        cn.setClientNetworkStacks(message.stacks);
+      }
     });
     ctx.get().setPacketHandled(true);
   }

@@ -55,36 +55,36 @@ public class ItemSlotNetwork {
    */
   public void drawSlot(GuiGraphics poseStack, Font font, boolean hovered) {
     if (!getStack().isEmpty()) {
-      //      poseStack.pushPose();
+      // Follow the current screen position: the slot's x/y are baked at build time from the screen's
+      // guiLeft/guiTop, but the recipe book can shift the whole screen afterwards (open/close). Diff
+      // against the current guiLeft/guiTop so the item stays inside its cell instead of drifting.
+      final int dx = x + (parent.getGuiLeft() - this.guiLeft);
+      final int dy = y + (parent.getGuiTop() - this.guiTop);
       final float scale = 0.85F;
       boolean showCount = isShowNumbers() && size > 1;
       if (showCount) {
         PoseStack viewModelPose = RenderSystem.getModelViewStack();
         viewModelPose.pushPose();
-        viewModelPose.translate(x + 3, y + 3, 0);
+        viewModelPose.translate(dx + 3, dy + 3, 0);
         viewModelPose.scale(scale, scale, scale);
-        viewModelPose.translate(-1 * x, -1 * y, 0);
+        viewModelPose.translate(-1 * dx, -1 * dy, 0);
         RenderSystem.applyModelViewMatrix();
-        poseStack.renderItemDecorations(font, stack, x, y, getAmountText());
+        poseStack.renderItemDecorations(font, stack, dx, dy, getAmountText());
         viewModelPose.popPose();
         RenderSystem.applyModelViewMatrix();
       }
       if (hovered) {
-        int j1 = x;
-        int k1 = y;
         RenderSystem.colorMask(true, true, true, false);
-        poseStack.fillGradient(j1, k1, j1 + 16, k1 + 16, -2130706433, -2130706433);
-        //        parent.drawGradient(poseStack, j1, k1, j1 + 16, k1 + 16, -2130706433, -2130706433);
+        poseStack.fillGradient(dx, dy, dx + 16, dy + 16, -2130706433, -2130706433);
         RenderSystem.colorMask(true, true, true, true);
       }
-      poseStack.renderItem(stack, x, y);
-      //      Minecraft.getInstance().getItemRenderer().renderAndDecorateItem(poseStack, getStack(), x, y);
+      poseStack.renderItem(stack, dx, dy);
       // Durability bar for damaged tools/weapons. Vanilla draws it inside renderItemDecorations,
       // but this widget used to call that only when a count label was needed (size > 1), so
       // damageable items (always stacked to 1) never showed their durability here.
       // An empty label keeps renderItemDecorations from drawing a second count string.
       if (!showCount && stack.isDamaged()) {
-        poseStack.renderItemDecorations(font, stack, x, y, "");
+        poseStack.renderItemDecorations(font, stack, dx, dy, "");
       }
     }
   }
